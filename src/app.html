@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; frame-src 'self'">
+<title>Measurement report</title>
+<style>/*{{app.css}}*/</style>
+</head>
+<body>
+<main>
+<h1>Measurement report</h1>
+<p class="lead">Choose your measurement files, pick a period and create a report you can keep or share.</p>
+
+<section id="drop" class="card">
+<h2>Measurement files</h2>
+<div class="row">
+<button type="button" id="pickFolder" class="primary">Choose folder</button>
+<button type="button" id="pickFiles">Choose files</button>
+<span class="muted">or drop .txt files here</span>
+</div>
+<input type="file" id="folder" webkitdirectory multiple hidden>
+<input type="file" id="files" accept=".txt,text/plain" multiple hidden>
+<p class="muted small">Your browser may call this an “upload”. The files are read on this computer and are not sent anywhere.</p>
+<p id="status" role="status"></p>
+<details id="issues" hidden><summary></summary><ul></ul></details>
+</section>
+
+<form id="options" class="card" hidden>
+<h2>Period and contents</h2>
+<div class="row fields">
+<fieldset><legend>From</legend><input type="date" id="fromDate" aria-label="From date"> <input type="time" id="fromTime" aria-label="From time, optional"></fieldset>
+<fieldset><legend>To</legend><input type="date" id="toDate" aria-label="To date"> <input type="time" id="toTime" aria-label="To time, optional"></fieldset>
+<button type="button" id="allDates">Use all dates</button>
+</div>
+<p class="muted small">Both dates are included. Time is optional.</p>
+<table id="types"><thead><tr><th>Measurement type</th><th class="n">In period</th><th class="n">Total</th><th>First</th><th>Last</th></tr></thead><tbody></tbody></table>
+<label class="title">Report title <input type="text" id="title" placeholder="Measurement report" maxlength="120"></label>
+<div class="row">
+<button type="submit" id="create" class="primary">Create report</button>
+<span id="match" role="status"></span>
+</div>
+</form>
+</main>
+
+<section id="result" hidden>
+<div class="bar">
+<h2>Report</h2>
+<button type="button" id="save" class="primary">Save report</button>
+<span id="stale" class="muted" role="status"></span>
+</div>
+<iframe id="preview" title="Report preview"></iframe>
+</section>
+
+<footer><p class="muted small">Version {{version}}. <button type="button" id="licences" class="link">Licences</button></p><pre id="licenceText" hidden>{{licences}}</pre></footer>
+
+<script type="text/plain" id="asset-css">/*{{report.css}}*/</script>
+<script type="text/plain" id="asset-runtime">/*{{report-runtime.js}}*/</script>
+<script type="text/plain" id="asset-plotly">/*{{plotly}}*/</script>
+<script>/*{{parser.js}}*/</script>
+<script>/*{{model.js}}*/</script>
+<script>/*{{report.js}}*/</script>
+<script>/*{{app.js}}*/</script>
+</body>
+</html>

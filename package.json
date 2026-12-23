@@ -1,0 +1,10 @@
+{
+  "name": "measurement-report",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turns measurement text files into standalone HTML reports, entirely in the browser",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test"
+  }
+}
