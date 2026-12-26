@@ -1,4 +1,4 @@
-// Packs everything into dist/measurement-report.html. Uses only Node itself.
+// Packs everything into dist/measurement-report-creator.html. Uses only Node itself.
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
@@ -19,9 +19,9 @@ put('{{version}}', JSON.parse(read('package.json')).version);
 put('{{licences}}', ('Plotly.js 4.4.0 (basic bundle)\n\n' + read('vendor/plotly-LICENSE.txt')).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
 script('/*{{report.css}}*/', 'src/report.css');
 script('/*{{report-runtime.js}}*/', 'src/report-runtime.js');
-for (const f of ['parser.js', 'model.js', 'report.js', 'app.js']) script(`/*{{${f}}}*/`, 'src/' + f);
+for (const f of ['parser.js', 'model.js', 'config.js', 'report.js', 'settings.js', 'app.js']) script(`/*{{${f}}}*/`, 'src/' + f);
 script('/*{{plotly}}*/', 'vendor/plotly-basic.min.js');
 
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-fs.writeFileSync(path.join(root, 'dist/measurement-report.html'), html);
-console.log('dist/measurement-report.html', (html.length / 1e6).toFixed(2) + ' MB');
+fs.writeFileSync(path.join(root, 'dist/measurement-report-creator.html'), html);
+console.log('dist/measurement-report-creator.html', (html.length / 1e6).toFixed(2) + ' MB');

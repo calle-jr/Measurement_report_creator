@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-require('../src/parser.js'); require('../src/model.js'); require('../src/report.js');
+require('../src/parser.js'); require('../src/model.js'); require('../src/config.js'); require('../src/report.js');
 const { SDR } = globalThis;
 
 const SEP = '*****************************';
@@ -105,8 +105,8 @@ test('text from files cannot become code', () => {
 });
 
 // The real example files are not in git, so this runs only where they are present.
-const root = path.join(__dirname, '..');
-const examples = fs.readdirSync(root).filter(f => /Results\.txt$/.test(f));
+const root = path.join(__dirname, '..', 'examples');
+const examples = (fs.existsSync(root) ? fs.readdirSync(root) : []).filter(f => /Results\.txt$/.test(f));
 test('example files', { skip: !examples.length }, () => {
   const parsed = examples.map(f => one(fs.readFileSync(path.join(root, f), 'utf8'), f));
   const c = SDR.combine(parsed), count = {};
@@ -119,4 +119,42 @@ test('example files', { skip: !examples.length }, () => {
   // Every non-empty line of every measurement is kept as raw data.
   const lines = examples.flatMap(f => fs.readFileSync(path.join(root, f), 'utf8').split(/\r\n|\n|\r/)).map(l => l.trim()).filter(l => l && !/^\*+$/.test(l)).length;
   assert.equal(parsed.flatMap(p => p.measurements).reduce((n, m) => n + m.raw.length, 0), lines);
+});
+
+test('settings: valid parts are kept, mistakes are described', () => {
+  const r = SDR.parseConfig(JSON.stringify({ version: 1, types: { wf: { name: 'Wow' }, nope: { name: 'x' } }, values: { 'Level Ch1': { name: ' Left ', decimals: 9 }, A: 3 }, overrides: { azi: { 'Level Ch1': { decimals: 0 } } }, extra: 1 }));
+  assert.equal(r.problems.length, 4);
+  const d = SDR.display(r.config);
+  assert.equal(d.type('wf'), 'Wow');
+  assert.equal(d.type('zen'), 'Zenith');
+  assert.equal(d.name('azi', 'Level Ch1'), 'Left');
+  assert.equal(d.number('azi', 'Level Ch1', '3.7'), '4');
+  assert.equal(d.number('man', 'Level Ch1', '3.7'), '3.7');
+  assert.equal(d.name('man', 'Prefered level'), 'Preferred level');
+  assert.equal(SDR.parseConfig('{oops').config, null);
+  assert.equal(SDR.parseConfig('[]').config, null);
+  assert.equal(SDR.display(SDR.parseConfig('{"values":{"__proto__":{"name":"x"}}}').config).name('man', 'constructor'), 'constructor');
+});
+
+test('decimals round but never add digits', () => {
+  const cases = [['6.5', 2, '6.5'], ['17.50', 1, '17.5'], ['1.005', 2, '1.01'], ['+0.04', 1, '+0.0'], ['-0.04', 1, '0.0'], ['-10,16', 1, '-10,2'], ['9.99', 0, '10'], ['556', 0, '556'], ['.55', 1, '0.6'], ['6.5', undefined, '6.5'], ['n/a', 1, 'n/a']];
+  for (const [t, d, want] of cases) assert.equal(SDR.roundText(t, d), want, `${t} to ${d}`);
+  assert.equal(SDR.signed(-0.001, 2), '+0.00');
+  assert.equal(SDR.signed(-1.26, 1), '−1.3');
+});
+
+test('settings reach the report, but not the raw data', () => {
+  const { measurements } = one(man('2026-01-01', '10:00:00', 100, '4.41', '4.30'), 'manResults.txt');
+  const { config } = SDR.parseConfig('{"types":{"man":{"name":"By hand"}},"values":{"Level Ch1":{"name":"Left <b>","decimals":1},"Ch1 vs Ch2":{"name":"Balance","decimals":3}}}');
+  const html = SDR.buildReport({ config, title: '', range: { from: '', to: '' }, types: ['man'], measurements, notes: [], warnings: [], created: '', assets: { css: '', plotly: '', runtime: '' } });
+  for (const s of ['By hand', 'Left &lt;b&gt;', '>4.4 Vp<', 'Balance (dB, calculated)', '+0.219', 'Level Ch1=4.41_Vp']) assert.ok(html.includes(s), s);
+  assert.ok(!html.includes('4.41 Vp'));
+  assert.deepEqual(SDR.unusedNames(SDR.parseConfig('{"values":{"Levle":{"decimals":1},"Level Ch1":{"decimals":1}}}').config, measurements), ['Levle']);
+});
+
+test('report file names are distinct and safe', () => {
+  const n = t => SDR.reportFileName(t, '2026-11-10T00:00:00', '2026-12-20T23:59:59', '2026-12-23 16:41:05');
+  assert.equal(n(''), 'measurements_2026-11-10_to_2026-12-20_created_2026-12-23_164105.html');
+  assert.equal(n(' Skivspelare: höger/vänster? '), 'Skivspelare-höger-vänster_2026-11-10_to_2026-12-20_created_2026-12-23_164105.html');
+  assert.ok(n('../../x').startsWith('x_'));
 });

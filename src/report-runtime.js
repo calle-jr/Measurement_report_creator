@@ -4,16 +4,18 @@
   const charts = JSON.parse(document.getElementById('charts').textContent);
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
   let printing = false;
-  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#e6e6e6', series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] };
-  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#333333', series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
+  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#d4d4d4', minor: '#ececec', series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] };
+  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#424242', minor: '#2a2a2a', series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
   const theme = () => dark.matches && !printing ? DARK : LIGHT;
   const config = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['select2d', 'lasso2d', 'autoScale2d'] };
   // Plotly reads simple HTML in names, and track names come from the files.
   const plain = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-  const TICKS = [], LABELS = [];
-  for (let e = 0; e < 6; e++) for (const k of [1, 2, 5]) {
+  // Labels at 1, 2 and 5; grid lines at every step from 1 to 9, which gives the familiar logarithmic paper.
+  const TICKS = [], LABELS = [], MINOR = [];
+  for (let e = 0; e < 6; e++) for (let k = 1; k < 10; k++) {
     const f = k * 10 ** e;
+    if (![1, 2, 5].includes(k)) { MINOR.push(f); continue; }
     TICKS.push(f);
     LABELS.push(f >= 1000 ? f / 1000 + 'k' : String(f));
   }
@@ -29,21 +31,20 @@
       xaxis: Object.assign({}, axis, extra.x), yaxis: Object.assign({}, axis, extra.y)
     };
   }
-  const freqAxis = () => ({ type: 'log', tickmode: 'array', tickvals: TICKS, ticktext: LABELS, title: { text: 'Frequency (Hz)' } });
+  const freqAxis = t => ({ type: 'log', minor: { tickmode: 'array', tickvals: MINOR, showgrid: true, gridcolor: t.minor }, tickmode: 'array', tickvals: TICKS, ticktext: LABELS, title: { text: 'Frequency (Hz)' } });
   const isDb = u => /^dB/i.test(u || '');
-  const modeText = (mode, unit) => mode === 'rel' ? 'Level (dB, 0 dB at 1 kHz)'
-    : mode === 'db' ? (isDb(unit) ? 'Level, gain removed (dB)' : 'Level, gain removed (dB re 1 ' + (unit || 'unit') + ')')
-    : 'Recorded level' + (unit ? ' (' + unit + ')' : '');
+  const modeText = (level, mode, unit) => level + (mode === 'rel' ? ' (dB, 0 dB at 1 kHz)'
+    : mode === 'db' ? (isDb(unit) ? ', gain removed (dB)' : ', gain removed (dB re 1 ' + (unit || 'unit') + ')')
+    : ', recorded' + (unit ? ' (' + unit + ')' : ''));
 
-  function trace(curve, ch, mode, color, name, dash) {
+  function trace(curve, ch, mode, color, name, decimals, dash) {
     const c = curve.ch[ch - 1], y = c[mode];
     if (!y || y.every(v => v === null)) return null;
-    const unit = mode === 'raw' ? curve.unit : 'dB';
     return {
       type: 'scatter', mode: curve.line ? 'lines+markers' : 'markers', name: plain(name), x: curve.f, y, connectgaps: false,
       line: { color, width: 2, dash: dash || 'solid' }, marker: { color, size: curve.line && curve.f.length > 40 ? 4 : 7, symbol: dash === 'dash' && !curve.line ? 'circle-open' : 'circle' },
-      customdata: c.raw,
-      hovertemplate: '%{x:,.0f} Hz<br>%{y:.2f} ' + plain(unit) + (mode === 'raw' ? '' : '<br>Recorded %{customdata} ' + plain(curve.unit)) + '<extra>' + plain(name) + '</extra>'
+      customdata: curve.f.map((_, i) => [plain(curve.ft[i]), plain(c.text[i] + (curve.unit ? ' ' + curve.unit : ''))]),
+      hovertemplate: '%{customdata[0]}<br>' + (mode === 'raw' ? '' : '%{y:.' + decimals + 'f} dB<br>') + 'Recorded %{customdata[1]}' + '<extra>' + plain(name) + '</extra>'
     };
   }
 
@@ -100,7 +101,7 @@
       });
       const limit = () => boxes.forEach(b => { b.disabled = !b.checked && slots.size >= 8; });
       limit();
-      box.append(picks, el('p', { className: 'note', textContent: 'Ch1 has solid lines, Ch2 has dashed lines. Without lines, Ch1 has filled points and Ch2 has open points. Up to eight can be shown at once.' }));
+      box.append(picks, el('p', { className: 'note', textContent: `${spec.text.channels[0]}: solid lines or filled points. ${spec.text.channels[1]}: dashed lines or open points. Up to eight can be shown at once.` }));
     }
     box.append(message, plot);
 
@@ -110,22 +111,22 @@
       message.textContent = '';
       if (spec.kind === 'trend') {
         traces = spec.series.map(s => ({
-          type: 'scatter', mode: 'lines+markers', name: plain(s.name), x: s.x, y: s.y,
+          type: 'scatter', mode: 'lines+markers', name: plain(s.name), x: s.x, y: s.y, text: s.text.map(plain),
           line: { color: t.series[s.color], width: 2 }, marker: { color: t.series[s.color], size: 8 },
-          hovertemplate: '%{x|%Y-%m-%d %H:%M:%S}<br>%{y} ' + plain(spec.unit) + '<extra>' + plain(s.name) + '</extra>'
+          hovertemplate: '%{x|%Y-%m-%d %H:%M:%S}<br>%{text}<extra>' + plain(s.name) + '</extra>'
         }));
         lay = layout(t, { height: 260, legend: spec.series.length > 1, x: { type: 'date', nticks: 5 }, y: { title: { text: plain(spec.unit) } } });
       } else {
         if (spec.kind === 'curve') {
-          traces = [1, 2].map(ch => trace(spec.curve, ch, mode, t.series[ch - 1], 'Ch' + ch));
+          traces = [1, 2].map(ch => trace(spec.curve, ch, mode, t.series[ch - 1], spec.text.channels[ch - 1], spec.text.decimals));
         } else {
           traces = [...slots].sort((a, b) => a[0] - b[0]).flatMap(([i, s]) =>
-            [1, 2].map(ch => trace(curves[i], ch, mode, t.series[s], curves[i].name + ' Ch' + ch, ch === 2 ? 'dash' : 'solid')));
+            [1, 2].map(ch => trace(curves[i], ch, mode, t.series[s], curves[i].name + ' ' + spec.text.channels[ch - 1], spec.text.decimals, ch === 2 ? 'dash' : 'solid')));
           const missing = mode === 'rel' ? [...slots.keys()].filter(i => !curves[i].ch.some(c => c.rel)).map(i => curves[i].name) : [];
           if (missing.length) message.textContent = 'Not shown, because there is no reading near 1 kHz: ' + missing.join(', ');
         }
         traces = traces.filter(Boolean);
-        lay = layout(t, { height: 420, legend: true, x: freqAxis(), y: { title: { text: plain(modeText(mode, curves[0].unit)) } } });
+        lay = layout(t, { height: 420, legend: true, x: freqAxis(t), y: { title: { text: plain(modeText(spec.text.level, mode, curves[0].unit)) } } });
         if (spec.kind === 'compare') Object.assign(lay, { height: 500 });
       }
       return Plotly.react(plot, traces, lay, config).then(() => {

@@ -4,6 +4,9 @@
   const $ = id => document.getElementById(id);
   const MAX_BYTES = 50 * 1024 * 1024;
   let data = null, report = null, reading = 0;
+  const CONFIG_FILE = 'report-config.json';
+  let config = SDR.emptyConfig(), configFrom = '', configNotes = [];
+  let unsaved = false; // settings edited here and not yet saved to a file
 
   function decode(buffer) {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
@@ -11,10 +14,19 @@
   }
 
   const pathOf = f => f.webkitRelativePath || f.name;
-  async function load(files, extra = []) {
+  const depth = f => pathOf(f).split('/').length;
+  // "picked" is true when the user chose the files one by one; then a renamed copy of the settings file counts too.
+  async function load(files, extra = [], picked = false) {
     const run = ++reading;
-    const txt = [...files].filter(f => /\.txt$/i.test(f.name) && !f.name.startsWith('.'))
-      .sort((a, b) => pathOf(a).split('/').length - pathOf(b).split('/').length || (pathOf(a) < pathOf(b) ? -1 : 1)); // browsers list files in different orders
+    const all = [...files].filter(f => !f.name.startsWith('.'))
+      .sort((a, b) => depth(a) - depth(b) || (pathOf(a) < pathOf(b) ? -1 : 1)); // browsers list files in different orders
+    const txt = all.filter(f => /\.txt$/i.test(f.name));
+    const settings = all.filter(f => f.name.toLowerCase() === CONFIG_FILE || (picked && /^report-config.*\.json$/i.test(f.name)));
+    if (settings.length && !txt.length && !extra.length) { // only settings: keep the measurements
+      await useConfigFile(settings[0], picked);
+      changed();
+      return;
+    }
     $('status').textContent = 'Reading files…';
     const parsed = [], skipped = [], problems = [...extra];
     for (const f of txt) {
@@ -28,29 +40,70 @@
       }
       if (run !== reading) return; // a newer selection has replaced this one
     }
+    if (settings.length) await useConfigFile(settings[0], false);
+    else if (configFrom && !unsaved) { config = SDR.emptyConfig(); configFrom = ''; configNotes = []; } // belonged to the previous folder
+    if (run !== reading) return;
+    if (settings.length > 1) configNotes.push(`${settings.length} settings files were found; only ${pathOf(settings[0])} was considered.`);
+
     data = SDR.combine(parsed);
     data.warnings = problems.concat(data.warnings);
     report = null;
     $('result').hidden = true;
     $('preview').srcdoc = '';
 
-    const n = data.measurements.length, c = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+    const n = data.measurements.length;
     $('status').textContent = n
-      ? `Found ${c(n, 'measurement')} in ${c(parsed.length, 'file')}.` + (skipped.length ? ` ${c(skipped.length, 'other text file')} skipped.` : '')
+      ? `Found ${count(n, 'measurement')} in ${count(parsed.length, 'file')}.` + (skipped.length ? ` ${count(skipped.length, 'other text file')} skipped.` : '')
       : txt.length ? 'No measurements were found in the text files you chose.' : 'No .txt files were found in your selection.';
-    const issues = data.notes.concat(data.warnings.map(w => w.file + (w.line ? ', line ' + w.line : '') + ': ' + w.text));
-    $('issues').hidden = !issues.length;
-    $('issues').querySelector('summary').textContent = c(issues.length, 'note') + ' from reading the files';
-    $('issues').querySelector('ul').replaceChildren(...issues.slice(0, 500).map(t => Object.assign(document.createElement('li'), { textContent: t })));
     $('options').hidden = !n;
     if (n) { typeRows(); allDates(); }
+    showNotes();
+  }
+  const count = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+
+  // Returns the problems found. Edits that were not saved are never replaced unless the user asked for it.
+  async function useConfigFile(file, asked) {
+    if (unsaved && !asked) {
+      configNotes = [`${file.name} was not used, because you have unsaved settings. To use it, open Settings and choose “Load settings file”.`];
+      return configNotes;
+    }
+    const r = await readConfig(file);
+    configNotes = r.problems.map(p => file.name + ': ' + p);
+    if (r.config) { config = r.config; unsaved = false; configFrom = file.name; }
+    return configNotes;
+  }
+  async function readConfig(file) {
+    if (file.size > 1024 * 1024) return { config: null, problems: ['The settings file is larger than 1 MB, so it was not used.'] };
+    try { return SDR.parseConfig(decode(await file.arrayBuffer())); }
+    catch (e) { return { config: null, problems: ['Could not be read: ' + e.message] }; }
+  }
+  function showNotes() {
+    const unused = data ? SDR.unusedNames(config, data.measurements) : [];
+    const issues = configNotes.concat(
+      unused.length ? ['The settings name values that are not in these files: ' + unused.join(', ')] : [],
+      data ? data.notes.concat(data.warnings.map(w => w.file + (w.line ? ', line ' + w.line : '') + ': ' + w.text)) : []);
+    $('configStatus').textContent = unsaved ? 'Using your own names and decimals (not saved to a file).'
+      : configFrom ? 'Names and decimals from ' + configFrom + '.' : '';
+    $('issues').hidden = !issues.length;
+    $('issues').querySelector('summary').textContent = count(issues.length, 'note') + ' from reading the files';
+    $('issues').querySelector('ul').replaceChildren(...issues.slice(0, 500).map(t => Object.assign(document.createElement('li'), { textContent: t })));
+  }
+  // After new settings: refresh what is on the page, keeping the period and the ticked types.
+  function changed() {
+    showNotes();
+    if (!data || !data.measurements.length) return;
+    const off = [...$('types').querySelectorAll('input:not(:checked)')].map(i => i.value);
+    typeRows();
+    for (const i of $('types').querySelectorAll('input')) i.checked = !off.includes(i.value);
+    update();
+    if (report) $('stale').textContent = 'You changed the settings. Create the report again to update it.';
   }
 
   function typeRows() {
     $('types').tBodies[0].replaceChildren(...SDR.TYPES.filter(t => data.measurements.some(m => m.type === t.id)).map(t => {
       const ms = data.measurements.filter(m => m.type === t.id), tr = document.createElement('tr');
       const label = document.createElement('label');
-      label.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, value: t.id }), ' ' + t.label);
+      label.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, value: t.id }), ' ' + SDR.display(config).type(t.id));
       const cells = [label, '', String(ms.length), ms[0].date, ms[ms.length - 1].date];
       cells.forEach((c, i) => { const td = document.createElement('td'); td.append(c); if (i === 1 || i === 2) td.className = 'n'; tr.append(td); });
       tr.dataset.type = t.id;
@@ -79,29 +132,36 @@
       : reversed ? 'The “from” date is after the “to” date.'
       : !s.types.length ? 'Choose at least one measurement type.'
       : n ? n + (n === 1 ? ' measurement' : ' measurements') + ' will be included.' : 'No measurements in this period.';
+    $('fileName').textContent = n && !bad ? 'File name: ' + fileName(s, $('title').value.trim(), timestamp()).replace(/created_.*/, 'created_<date>_<time>.html') : '';
     if (report) $('stale').textContent = 'You changed the selection. Create the report again to update it.';
   }
 
+  function timestamp() {
+    const d = new Date(), two = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+  }
+  const fileName = (s, title, created) => SDR.reportFileName(title,
+    s.range.from || s.measurements[0].stamp, s.range.to || s.measurements[s.measurements.length - 1].stamp, created);
   function create(e) {
     e.preventDefault();
     const s = selection();
     if (!s.measurements.length) return;
-    const now = new Date(), two = n => String(n).padStart(2, '0');
+    const created = timestamp(), title = $('title').value.trim();
     const html = SDR.buildReport(Object.assign(s, {
-      title: $('title').value.trim(), notes: data.notes, warnings: data.warnings,
-      created: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`,
+      config, title, notes: data.notes, warnings: data.warnings,
+      created,
       assets: { css: $('asset-css').textContent, runtime: $('asset-runtime').textContent, plotly: $('asset-plotly').textContent }
     }));
-    const from = s.range.from || s.measurements[0].stamp, to = s.range.to || s.measurements[s.measurements.length - 1].stamp;
-    report = { html, name: `measurement-report_${from.slice(0, 10)}_to_${to.slice(0, 10)}.html` };
+    report = { html, name: fileName(s, title, created) };
+    $('savedAs').textContent = report.name;
     $('stale').textContent = '';
     $('preview').srcdoc = html;
     $('result').hidden = false;
     $('result').scrollIntoView({ behavior: 'smooth' });
   }
-  function save() {
-    const url = URL.createObjectURL(new Blob([report.html], { type: 'text/html' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: report.name });
+  function download(text, name, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.append(a);
     a.click();
     a.remove();
@@ -123,7 +183,7 @@
         if (!batch.length) return;
         for (const e of batch) {
           if (e.isDirectory) await walk(e);
-          else if (/\.txt$/i.test(e.name)) files.push(await new Promise((ok, no) => e.file(ok, no)));
+          else if (/\.txt$/i.test(e.name) || e.name.toLowerCase() === CONFIG_FILE) files.push(await new Promise((ok, no) => e.file(ok, no)));
         }
       }
     };
@@ -131,23 +191,37 @@
       try { await walk(d); }
       catch (e) { problems.push({ file: d.name, line: 0, text: 'This browser could not read a dropped folder. Use “Choose folder” instead.' }); }
     }
-    return load(files.filter(Boolean), problems);
+    return load(files.filter(Boolean), problems, !dirs.length);
   }
 
   for (const [button, input] of [['pickFolder', 'folder'], ['pickFiles', 'files']]) {
     $(button).onclick = () => { $(input).value = ''; $(input).click(); };
-    $(input).onchange = () => { if ($(input).files.length) load($(input).files); };
+    $(input).onchange = () => { if ($(input).files.length) load($(input).files, [], input === 'files'); };
   }
   // Dropping anywhere on the page works, so a near miss does not open the text file instead.
-  let depth = 0;
-  addEventListener('dragenter', e => { e.preventDefault(); depth++; $('drop').classList.add('over'); });
-  addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').classList.remove('over'); } });
+  let inside = 0;
+  addEventListener('dragenter', e => { e.preventDefault(); inside++; $('drop').classList.add('over'); });
+  addEventListener('dragleave', () => { if (--inside <= 0) { inside = 0; $('drop').classList.remove('over'); } });
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => { e.preventDefault(); depth = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
+  addEventListener('drop', e => { e.preventDefault(); inside = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
 
   $('options').addEventListener('input', update);
   $('options').addEventListener('submit', create);
   $('allDates').onclick = allDates;
-  $('save').onclick = save;
+  $('save').onclick = () => download(report.html, report.name, 'text/html');
+  const settings = SDR.settingsDialog({
+    read: readConfig,
+    save: c => {
+      download(JSON.stringify(c, null, 2) + '\n', CONFIG_FILE, 'application/json');
+      config = c; unsaved = false; configFrom = CONFIG_FILE; configNotes = [];
+      changed();
+    },
+    done: c => {
+      if (JSON.stringify(c) === JSON.stringify(config)) return;
+      config = c; unsaved = true; configFrom = ''; configNotes = [];
+      changed();
+    }
+  });
+  $('cog').onclick = () => settings.open(config, data ? data.measurements : []);
   $('licences').onclick = () => { $('licenceText').hidden = !$('licenceText').hidden; };
 })();

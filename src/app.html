@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; frame-src 'self'">
-<title>Measurement report</title>
+<title>Measurement report creator</title>
 <style>/*{{app.css}}*/</style>
 </head>
 <body>
 <main>
-<h1>Measurement report</h1>
+<div class="top">
+<h1>Measurement report creator</h1>
+<button type="button" id="cog" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7"/><path stroke-width="3.4" d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3M4.8 4.8l2.1 2.1M17.1 17.1l2.1 2.1M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"/></svg></button>
+</div>
 <p class="lead">Choose your measurement files, pick a period and create a report you can keep or share.</p>
 
 <section id="drop" class="card">
@@ -20,9 +23,10 @@
 <span class="muted">or drop .txt files here</span>
 </div>
 <input type="file" id="folder" webkitdirectory multiple hidden>
-<input type="file" id="files" accept=".txt,text/plain" multiple hidden>
+<input type="file" id="files" accept=".txt,.json,text/plain" multiple hidden>
 <p class="muted small">Your browser may call this an “upload”. The files are read on this computer and are not sent anywhere.</p>
 <p id="status" role="status"></p>
+<p id="configStatus" class="muted small" role="status"></p>
 <details id="issues" hidden><summary></summary><ul></ul></details>
 </section>
 
@@ -35,7 +39,8 @@
 </div>
 <p class="muted small">Both dates are included. Time is optional.</p>
 <table id="types"><thead><tr><th>Measurement type</th><th class="n">In period</th><th class="n">Total</th><th>First</th><th>Last</th></tr></thead><tbody></tbody></table>
-<label class="title">Report title <input type="text" id="title" placeholder="Measurement report" maxlength="120"></label>
+<label class="title">Report title <input type="text" id="title" placeholder="Measurement report" maxlength="120" aria-describedby="fileName"></label>
+<p class="muted small" id="fileName"></p>
 <div class="row">
 <button type="submit" id="create" class="primary">Create report</button>
 <span id="match" role="status"></span>
@@ -47,10 +52,36 @@
 <div class="bar">
 <h2>Report</h2>
 <button type="button" id="save" class="primary">Save report</button>
+<span id="savedAs" class="small"></span>
 <span id="stale" class="muted" role="status"></span>
 </div>
 <iframe id="preview" title="Report preview"></iframe>
 </section>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+<form method="dialog" id="settingsForm">
+<h2 id="settingsTitle">Names and decimals</h2>
+<p class="muted small">These change how reports are displayed. Raw data and calculations are not affected.</p>
+<div class="row">
+<label>Settings for <select id="scope"></select></label>
+<button type="button" id="configLoad">Load settings file</button>
+<button type="button" id="configReset">Reset to defaults</button>
+</div>
+<p id="settingsNote" class="small" role="status"></p>
+<div class="body">
+<table id="typeNames"><thead><tr><th>Measurement type</th><th>Display name</th></tr></thead><tbody></tbody></table>
+<table id="valueNames"><thead><tr><th>Value in file</th><th>Display name</th><th>Decimals</th><th>Example</th></tr></thead><tbody></tbody></table>
+<p id="noValues" class="muted small">Choose measurement files first to see their values here.</p>
+</div>
+<p class="muted small">Decimals only round. Digits the box did not record are never added. To use these settings every time, save the settings file and put it in your results folder as <b>report-config.json</b>.</p>
+<div class="row end">
+<button type="button" id="configSave">Save settings file</button>
+<button type="button" id="settingsCancel">Cancel</button>
+<button type="submit" class="primary">Done</button>
+</div>
+</form>
+<input type="file" id="configFile" accept=".json,application/json" hidden>
+</dialog>
 
 <footer><p class="muted small">Version {{version}}. <button type="button" id="licences" class="link">Licences</button></p><pre id="licenceText" hidden>{{licences}}</pre></footer>
 
@@ -59,7 +90,9 @@
 <script type="text/plain" id="asset-plotly">/*{{plotly}}*/</script>
 <script>/*{{parser.js}}*/</script>
 <script>/*{{model.js}}*/</script>
+<script>/*{{config.js}}*/</script>
 <script>/*{{report.js}}*/</script>
+<script>/*{{settings.js}}*/</script>
 <script>/*{{app.js}}*/</script>
 </body>
 </html>

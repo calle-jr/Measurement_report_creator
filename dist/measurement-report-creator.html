@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; frame-src 'self'">
-<title>Measurement report</title>
+<title>Measurement report creator</title>
 <style>:root { color-scheme: light dark; --page: #f5f5f4; --card: #fff; --ink: #191919; --muted: #666; --line: #d8d8d5; --accent: #1b64be; --on: #fff; }
 @media (prefers-color-scheme: dark) { :root { --page: #101010; --card: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #3a3a3a; --accent: #6aabf1; --on: #101010; } }
 * { box-sizing: border-box; }
@@ -37,11 +37,26 @@ th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var
 iframe { display: block; width: 100%; height: 88vh; border: 0; border-top: 1px solid var(--line); background: var(--page); }
 #licenceText { white-space: pre-wrap; font-size: 12px; }
 @media (max-width: 600px) { #types th:nth-child(n+4), #types td:nth-child(n+4) { display: none; } }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#cog { display: inline-flex; padding: 8px; }
+#configStatus { margin: 4px 0; } #configStatus:empty, #settingsNote:empty { display: none; }
+select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+dialog { width: min(820px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+#settingsForm { display: flex; flex-direction: column; max-height: calc(100vh - 28px); padding: 20px; }
+#settingsForm > * { flex: none; } #settingsForm > .body { flex: 0 1 auto; min-height: 120px; overflow: auto; margin-top: 12px; border-top: 1px solid var(--line); }
+#settingsForm p { margin: 0 0 10px; } #settingsForm > .body ~ p { margin-top: 10px; } #settingsNote { margin-top: 10px !important; font-weight: 600; }
+.row.end { justify-content: flex-end; }
+dialog input[type=text] { width: 100%; min-width: 130px; } dialog input[type=number] { width: 72px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+dialog input:invalid { border-color: #dc3c3d; }
 </style>
 </head>
 <body>
 <main>
-<h1>Measurement report</h1>
+<div class="top">
+<h1>Measurement report creator</h1>
+<button type="button" id="cog" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7"/><path stroke-width="3.4" d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3M4.8 4.8l2.1 2.1M17.1 17.1l2.1 2.1M4.8 19.2l2.1-2.1M17.1 6.9l2.1-2.1"/></svg></button>
+</div>
 <p class="lead">Choose your measurement files, pick a period and create a report you can keep or share.</p>
 
 <section id="drop" class="card">
@@ -52,9 +67,10 @@ iframe { display: block; width: 100%; height: 88vh; border: 0; border-top: 1px s
 <span class="muted">or drop .txt files here</span>
 </div>
 <input type="file" id="folder" webkitdirectory multiple hidden>
-<input type="file" id="files" accept=".txt,text/plain" multiple hidden>
+<input type="file" id="files" accept=".txt,.json,text/plain" multiple hidden>
 <p class="muted small">Your browser may call this an “upload”. The files are read on this computer and are not sent anywhere.</p>
 <p id="status" role="status"></p>
+<p id="configStatus" class="muted small" role="status"></p>
 <details id="issues" hidden><summary></summary><ul></ul></details>
 </section>
 
@@ -67,7 +83,8 @@ iframe { display: block; width: 100%; height: 88vh; border: 0; border-top: 1px s
 </div>
 <p class="muted small">Both dates are included. Time is optional.</p>
 <table id="types"><thead><tr><th>Measurement type</th><th class="n">In period</th><th class="n">Total</th><th>First</th><th>Last</th></tr></thead><tbody></tbody></table>
-<label class="title">Report title <input type="text" id="title" placeholder="Measurement report" maxlength="120"></label>
+<label class="title">Report title <input type="text" id="title" placeholder="Measurement report" maxlength="120" aria-describedby="fileName"></label>
+<p class="muted small" id="fileName"></p>
 <div class="row">
 <button type="submit" id="create" class="primary">Create report</button>
 <span id="match" role="status"></span>
@@ -79,12 +96,38 @@ iframe { display: block; width: 100%; height: 88vh; border: 0; border-top: 1px s
 <div class="bar">
 <h2>Report</h2>
 <button type="button" id="save" class="primary">Save report</button>
+<span id="savedAs" class="small"></span>
 <span id="stale" class="muted" role="status"></span>
 </div>
 <iframe id="preview" title="Report preview"></iframe>
 </section>
 
-<footer><p class="muted small">Version 1.0.0. <button type="button" id="licences" class="link">Licences</button></p><pre id="licenceText" hidden>Plotly.js 4.4.0 (basic bundle)
+<dialog id="settings" aria-labelledby="settingsTitle">
+<form method="dialog" id="settingsForm">
+<h2 id="settingsTitle">Names and decimals</h2>
+<p class="muted small">These change how reports are displayed. Raw data and calculations are not affected.</p>
+<div class="row">
+<label>Settings for <select id="scope"></select></label>
+<button type="button" id="configLoad">Load settings file</button>
+<button type="button" id="configReset">Reset to defaults</button>
+</div>
+<p id="settingsNote" class="small" role="status"></p>
+<div class="body">
+<table id="typeNames"><thead><tr><th>Measurement type</th><th>Display name</th></tr></thead><tbody></tbody></table>
+<table id="valueNames"><thead><tr><th>Value in file</th><th>Display name</th><th>Decimals</th><th>Example</th></tr></thead><tbody></tbody></table>
+<p id="noValues" class="muted small">Choose measurement files first to see their values here.</p>
+</div>
+<p class="muted small">Decimals only round. Digits the box did not record are never added. To use these settings every time, save the settings file and put it in your results folder as <b>report-config.json</b>.</p>
+<div class="row end">
+<button type="button" id="configSave">Save settings file</button>
+<button type="button" id="settingsCancel">Cancel</button>
+<button type="submit" class="primary">Done</button>
+</div>
+</form>
+<input type="file" id="configFile" accept=".json,application/json" hidden>
+</dialog>
+
+<footer><p class="muted small">Version 1.1.0. <button type="button" id="licences" class="link">Licences</button></p><pre id="licenceText" hidden>Plotly.js 4.4.0 (basic bundle)
 
 MIT License
 
@@ -159,16 +202,18 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
   const charts = JSON.parse(document.getElementById('charts').textContent);
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
   let printing = false;
-  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#e6e6e6', series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] };
-  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#333333', series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
+  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#d4d4d4', minor: '#ececec', series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] };
+  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#424242', minor: '#2a2a2a', series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
   const theme = () => dark.matches && !printing ? DARK : LIGHT;
   const config = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['select2d', 'lasso2d', 'autoScale2d'] };
   // Plotly reads simple HTML in names, and track names come from the files.
   const plain = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-  const TICKS = [], LABELS = [];
-  for (let e = 0; e < 6; e++) for (const k of [1, 2, 5]) {
+  // Labels at 1, 2 and 5; grid lines at every step from 1 to 9, which gives the familiar logarithmic paper.
+  const TICKS = [], LABELS = [], MINOR = [];
+  for (let e = 0; e < 6; e++) for (let k = 1; k < 10; k++) {
     const f = k * 10 ** e;
+    if (![1, 2, 5].includes(k)) { MINOR.push(f); continue; }
     TICKS.push(f);
     LABELS.push(f >= 1000 ? f / 1000 + 'k' : String(f));
   }
@@ -184,21 +229,20 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
       xaxis: Object.assign({}, axis, extra.x), yaxis: Object.assign({}, axis, extra.y)
     };
   }
-  const freqAxis = () => ({ type: 'log', tickmode: 'array', tickvals: TICKS, ticktext: LABELS, title: { text: 'Frequency (Hz)' } });
+  const freqAxis = t => ({ type: 'log', minor: { tickmode: 'array', tickvals: MINOR, showgrid: true, gridcolor: t.minor }, tickmode: 'array', tickvals: TICKS, ticktext: LABELS, title: { text: 'Frequency (Hz)' } });
   const isDb = u => /^dB/i.test(u || '');
-  const modeText = (mode, unit) => mode === 'rel' ? 'Level (dB, 0 dB at 1 kHz)'
-    : mode === 'db' ? (isDb(unit) ? 'Level, gain removed (dB)' : 'Level, gain removed (dB re 1 ' + (unit || 'unit') + ')')
-    : 'Recorded level' + (unit ? ' (' + unit + ')' : '');
+  const modeText = (level, mode, unit) => level + (mode === 'rel' ? ' (dB, 0 dB at 1 kHz)'
+    : mode === 'db' ? (isDb(unit) ? ', gain removed (dB)' : ', gain removed (dB re 1 ' + (unit || 'unit') + ')')
+    : ', recorded' + (unit ? ' (' + unit + ')' : ''));
 
-  function trace(curve, ch, mode, color, name, dash) {
+  function trace(curve, ch, mode, color, name, decimals, dash) {
     const c = curve.ch[ch - 1], y = c[mode];
     if (!y || y.every(v => v === null)) return null;
-    const unit = mode === 'raw' ? curve.unit : 'dB';
     return {
       type: 'scatter', mode: curve.line ? 'lines+markers' : 'markers', name: plain(name), x: curve.f, y, connectgaps: false,
       line: { color, width: 2, dash: dash || 'solid' }, marker: { color, size: curve.line && curve.f.length > 40 ? 4 : 7, symbol: dash === 'dash' && !curve.line ? 'circle-open' : 'circle' },
-      customdata: c.raw,
-      hovertemplate: '%{x:,.0f} Hz<br>%{y:.2f} ' + plain(unit) + (mode === 'raw' ? '' : '<br>Recorded %{customdata} ' + plain(curve.unit)) + '<extra>' + plain(name) + '</extra>'
+      customdata: curve.f.map((_, i) => [plain(curve.ft[i]), plain(c.text[i] + (curve.unit ? ' ' + curve.unit : ''))]),
+      hovertemplate: '%{customdata[0]}<br>' + (mode === 'raw' ? '' : '%{y:.' + decimals + 'f} dB<br>') + 'Recorded %{customdata[1]}' + '<extra>' + plain(name) + '</extra>'
     };
   }
 
@@ -255,7 +299,7 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
       });
       const limit = () => boxes.forEach(b => { b.disabled = !b.checked && slots.size >= 8; });
       limit();
-      box.append(picks, el('p', { className: 'note', textContent: 'Ch1 has solid lines, Ch2 has dashed lines. Without lines, Ch1 has filled points and Ch2 has open points. Up to eight can be shown at once.' }));
+      box.append(picks, el('p', { className: 'note', textContent: `${spec.text.channels[0]}: solid lines or filled points. ${spec.text.channels[1]}: dashed lines or open points. Up to eight can be shown at once.` }));
     }
     box.append(message, plot);
 
@@ -265,22 +309,22 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
       message.textContent = '';
       if (spec.kind === 'trend') {
         traces = spec.series.map(s => ({
-          type: 'scatter', mode: 'lines+markers', name: plain(s.name), x: s.x, y: s.y,
+          type: 'scatter', mode: 'lines+markers', name: plain(s.name), x: s.x, y: s.y, text: s.text.map(plain),
           line: { color: t.series[s.color], width: 2 }, marker: { color: t.series[s.color], size: 8 },
-          hovertemplate: '%{x|%Y-%m-%d %H:%M:%S}<br>%{y} ' + plain(spec.unit) + '<extra>' + plain(s.name) + '</extra>'
+          hovertemplate: '%{x|%Y-%m-%d %H:%M:%S}<br>%{text}<extra>' + plain(s.name) + '</extra>'
         }));
         lay = layout(t, { height: 260, legend: spec.series.length > 1, x: { type: 'date', nticks: 5 }, y: { title: { text: plain(spec.unit) } } });
       } else {
         if (spec.kind === 'curve') {
-          traces = [1, 2].map(ch => trace(spec.curve, ch, mode, t.series[ch - 1], 'Ch' + ch));
+          traces = [1, 2].map(ch => trace(spec.curve, ch, mode, t.series[ch - 1], spec.text.channels[ch - 1], spec.text.decimals));
         } else {
           traces = [...slots].sort((a, b) => a[0] - b[0]).flatMap(([i, s]) =>
-            [1, 2].map(ch => trace(curves[i], ch, mode, t.series[s], curves[i].name + ' Ch' + ch, ch === 2 ? 'dash' : 'solid')));
+            [1, 2].map(ch => trace(curves[i], ch, mode, t.series[s], curves[i].name + ' ' + spec.text.channels[ch - 1], spec.text.decimals, ch === 2 ? 'dash' : 'solid')));
           const missing = mode === 'rel' ? [...slots.keys()].filter(i => !curves[i].ch.some(c => c.rel)).map(i => curves[i].name) : [];
           if (missing.length) message.textContent = 'Not shown, because there is no reading near 1 kHz: ' + missing.join(', ');
         }
         traces = traces.filter(Boolean);
-        lay = layout(t, { height: 420, legend: true, x: freqAxis(), y: { title: { text: plain(modeText(mode, curves[0].unit)) } } });
+        lay = layout(t, { height: 420, legend: true, x: freqAxis(t), y: { title: { text: plain(modeText(spec.text.level, mode, curves[0].unit)) } } });
         if (spec.kind === 'compare') Object.assign(lay, { height: 500 });
       }
       return Plotly.react(plot, traces, lay, config).then(() => {
@@ -596,21 +640,26 @@ return Plotly;
     return out;
   };
 
+  // ft, t1 and t2 are the same readings as the box wrote them.
   // Points: { f (Hz), v1, v2 (recorded level), g1, g2 (gain in dB), unit (of level) }, in frequency order.
   const hz = (f, unit) => f === null ? null : /^khz$/i.test(unit || '') ? f * 1000 : f;
   const unitOf = (m, ...names) => { for (const n of names) { const f = field(m, n); if (f && f.unit) return f.unit; } return ''; };
+  SDR.sweepFrequencyUnit = m => (field(m, 'Unit for frequency') || { value: '' }).value || 'Hz';
+  const textOf = (m, name) => (field(m, name) || { value: '' }).value;
   SDR.levelUnit = m => m.sweep ? (field(m, 'Unit for level') || { value: '' }).value : unitOf(m, 'Level Ch1', 'Level Ch2');
   SDR.manualPoints = session => session
     .map(m => ({
       f: hz(num(m, 'Frequency'), unitOf(m, 'Frequency')), v1: num(m, 'Level Ch1'), v2: num(m, 'Level Ch2'),
-      g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m)
+      g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m),
+      ft: textOf(m, 'Frequency'), fu: unitOf(m, 'Frequency'), t1: textOf(m, 'Level Ch1'), t2: textOf(m, 'Level Ch2')
     }))
     .filter(p => p.f > 0 && (p.v1 !== null || p.v2 !== null))
     .sort((a, b) => a.f - b.f);
   SDR.sweepPoints = m => m.sweep.rows
     .map(r => ({
-      f: hz(r.freq, (field(m, 'Unit for frequency') || { value: '' }).value), v1: r.ch1, v2: r.ch2,
-      g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m)
+      f: hz(r.freq, SDR.sweepFrequencyUnit(m)), v1: r.ch1, v2: r.ch2,
+      g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m),
+      ft: r.text.freq, fu: SDR.sweepFrequencyUnit(m), t1: r.text.ch1, t2: r.text.ch2
     }))
     .sort((a, b) => a.f - b.f);
   // True when readings were stepped steadily up or down in frequency. Otherwise the signal was probably
@@ -647,6 +696,135 @@ return Plotly;
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
+<script>// Display names and decimals: built-in defaults, plus an optional report-config.json that overrides them.
+(function (root) {
+  'use strict';
+  const SDR = root.SDR = root.SDR || {};
+
+  // Names and decimals everyone gets. Type names are in SDR.TYPES (parser.js).
+  // Values are listed by the exact name the box writes. The last two are calculated by this app.
+  SDR.DEFAULT_CONFIG = {
+    types: {},
+    values: {
+      'Prefered level': { name: 'Preferred level' },
+      'Ch1 vs Ch2': { decimals: 2 },
+      'Plot level': { name: 'Level', decimals: 2 }
+    },
+    overrides: {}
+  };
+  SDR.CALCULATED = { 'Ch1 vs Ch2': 'Calculated, dB', 'Plot level': 'Plot axis, and decimals of dB values in plots' };
+  SDR.MAX_DECIMALS = 6;
+
+  const own = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
+  const isObject = o => o !== null && typeof o === 'object' && !Array.isArray(o);
+  const dict = () => Object.create(null);
+  SDR.emptyConfig = () => ({ version: 1, types: dict(), values: dict(), overrides: dict() });
+
+  // Keeps everything that is valid and describes the rest in problems.
+  SDR.parseConfig = function (text) {
+    const config = SDR.emptyConfig(), problems = [];
+    let input;
+    try { input = JSON.parse(text.replace(/^\uFEFF/, '')); }
+    catch (e) { return { config: null, problems: ['The settings file is not valid JSON, so it was not used. ' + e.message] }; }
+    if (!isObject(input)) return { config: null, problems: ['The settings file does not contain settings, so it was not used.'] };
+    if (input.version !== undefined && input.version !== 1) problems.push('The settings file has version ' + JSON.stringify(input.version) + '; this app understands version 1.');
+    for (const k of Object.keys(input)) if (!['version', 'types', 'values', 'overrides'].includes(k)) problems.push(`Unknown section "${k}" was ignored.`);
+
+    const section = (o, where) => {
+      if (o === undefined) return [];
+      if (isObject(o)) return Object.entries(o);
+      problems.push(`${where} should be a list of names in { }, so it was ignored.`);
+      return [];
+    };
+    const entry = (e, where, withDecimals) => {
+      const out = {};
+      if (!isObject(e)) { problems.push(`${where} was ignored; expected { "name": … }.`); return out; }
+      for (const [k, v] of Object.entries(e)) {
+        if (k === 'name' && typeof v === 'string' && v.trim()) out.name = v.trim();
+        else if (k === 'decimals' && withDecimals && Number.isInteger(v) && v >= 0 && v <= SDR.MAX_DECIMALS) out.decimals = v;
+        else if (k === 'decimals' && withDecimals) problems.push(`${where}: decimals must be a whole number from 0 to ${SDR.MAX_DECIMALS}.`);
+        else problems.push(`${where}: "${k}" was ignored.`);
+      }
+      return out;
+    };
+    const put = (target, key, e) => { if (Object.keys(e).length) target[key] = e; };
+    const known = id => SDR.TYPES.some(t => t.id === id) || (problems.push(`Unknown measurement type "${id}" was ignored.`), false);
+
+    for (const [id, e] of section(input.types, 'types')) if (known(id)) put(config.types, id, entry(e, `types, "${id}"`, false));
+    for (const [n, e] of section(input.values, 'values')) put(config.values, n, entry(e, `"${n}"`, true));
+    for (const [id, o] of section(input.overrides, 'overrides')) {
+      if (!known(id)) continue;
+      const target = dict();
+      for (const [n, e] of section(o, `overrides, "${id}"`)) put(target, n, entry(e, `"${n}" for ${id}`, true));
+      put(config.overrides, id, target);
+    }
+    return { config, problems };
+  };
+
+  // Rounds the text of a recorded number. Never adds digits the box did not write.
+  SDR.roundText = function (text, decimals) {
+    const m = /^([+-]?)(\d*)(?:([.,])(\d*))?$/.exec(text);
+    if (!m || decimals === undefined || (m[4] || '').length <= decimals) return text;
+    const abs = roundAbs((m[2] || '0') + '.' + m[4], decimals);
+    const sign = m[1] === '-' && Number(abs) === 0 ? '' : m[1];
+    return sign + abs.replace('.', m[3]);
+  };
+  // Shifts the decimal point in the text, which avoids binary rounding errors such as 1.005 -> 1.00.
+  const roundAbs = (text, d) => Number(Math.round(Number(text + 'e' + d)) + 'e-' + d).toFixed(d);
+  // Calculated values, always with a sign.
+  SDR.signed = function (n, decimals) {
+    if (n === null) return '';
+    const s = Math.abs(n).toFixed(decimals);
+    return (n < 0 && Number(s) !== 0 ? '−' : '+') + s;
+  };
+
+  // Answers "what is this called, and with how many decimals". A type's own setting wins over the general one.
+  SDR.display = function (config) {
+    const c = config || SDR.emptyConfig(), d = SDR.DEFAULT_CONFIG;
+    const pick = (type, field, prop) => {
+      for (const e of [own(own(c.overrides, type), field), own(c.values, field), own(own(d.overrides, type), field), own(d.values, field)]) {
+        if (e && e[prop] !== undefined) return e[prop];
+      }
+      return undefined;
+    };
+    const api = {
+      type: id => (own(c.types, id) || own(d.types, id) || {}).name || SDR.typeLabel(id),
+      name: (type, field) => pick(type, field, 'name') || field,
+      decimals: (type, field) => pick(type, field, 'decimals'),
+      number: (type, field, text) => SDR.roundText(text, api.decimals(type, field)),
+      signed: (type, field, n) => SDR.signed(n, api.decimals(type, field))
+    };
+    return api;
+  };
+
+  // The values present in the files: [{ field, types, numeric, sample, unit }].
+  SDR.catalog = function (measurements) {
+    const found = new Map();
+    const add = (type, field, value, unit, numeric) => {
+      let e = found.get(field);
+      if (!e) found.set(field, e = { field, types: [], numeric: false, sample: value, unit });
+      if (numeric && !e.numeric) Object.assign(e, { numeric, sample: value, unit });
+      if (!e.types.includes(type)) e.types.push(type);
+    };
+    for (const m of measurements) {
+      for (const f of m.fields) add(m.type, f.name, f.value, f.unit, f.num !== null);
+      if (m.sweep && m.sweep.rows.length) {
+        const r = m.sweep.rows[0], u = SDR.levelUnit(m);
+        add('sweep', 'Frequency', r.text.freq, SDR.sweepFrequencyUnit(m), true);
+        add('sweep', 'Level Ch1', r.text.ch1, u, r.ch1 !== null);
+        add('sweep', 'Level Ch2', r.text.ch2, u, r.ch2 !== null);
+      }
+      if (m.type === 'sweep' || m.type === 'man') for (const n of Object.keys(SDR.CALCULATED)) add(m.type, n, '', '', true);
+    }
+    return [...found.values()].sort((a, b) => (a.field in SDR.CALCULATED) - (b.field in SDR.CALCULATED) || a.field.localeCompare(b.field, 'en'));
+  };
+  // Names in the settings that none of the files use, which is often a spelling mistake.
+  SDR.unusedNames = function (config, measurements) {
+    const known = new Set(SDR.catalog(measurements).map(e => e.field).concat(Object.keys(SDR.CALCULATED), Object.keys(SDR.DEFAULT_CONFIG.values)));
+    return [...new Set(Object.keys(config.values).concat(...Object.values(config.overrides).map(o => Object.keys(o))))].filter(n => !known.has(n));
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
 <script>// Builds the standalone report as one HTML string.
 (function (root) {
   'use strict';
@@ -654,11 +832,8 @@ return Plotly;
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   SDR.esc = esc;
-  const NAMES = { 'prefered level': 'Preferred level' }; // the box's own spelling
-  const nameOf = n => NAMES[n.toLowerCase()] || n;
   const isSetting = f => !f.track && /^(Input|Filter|CAL|Prefer+ed level|Boost level|Used Channel|Interval|Gate Time|Unit for|Loop time)\b/i.test(f.name);
-  const show = f => (f.value + (f.unit ? (f.unit === '%' || f.unit === '°' ? '' : ' ') + f.unit : '') + (f.note ? ' (' + f.note + ')' : '')).trim();
-  const fixed = (n, d) => n === null ? '' : (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(d);
+  const withUnit = (f, value) => (value + (f.unit ? (f.unit === '%' || f.unit === '°' ? '' : ' ') + f.unit : '') + (f.note ? ' (' + f.note + ')' : '')).trim();
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const when = m => m.date + ' ' + m.time;
   const uniq = a => [...new Set(a)];
@@ -674,33 +849,49 @@ return Plotly;
   }
   const details = (title, body, open) => `<details${open ? ' open' : ''}><summary>${esc(title)}</summary>${body}</details>`;
 
-  function settingsLine(m) {
-    const by = n => { const f = SDR.field(m, n); return f ? show(f) : ''; };
-    const pair = n => { const a = by(n + ' Ch1'), b = by(n + ' Ch2'); return a === b ? a : [a && 'Ch1 ' + a, b && 'Ch2 ' + b].filter(Boolean).join(', '); };
-    const parts = [['Input', by('Input')], ['Filter', by('Filter') || pair('Filter')], ['Gain', m.type === 'sweep' ? pair('Gain') : '']];
-    return parts.filter(p => p[1]).map(p => `${p[0]} <b>${esc(p[1])}</b>`).join(' · ');
-  }
-  function rawBlock(ms) {
-    return details('Settings and raw data', ms.map(m => {
-      const set = m.fields.filter(isSetting);
-      return (ms.length > 1 ? `<h4>${esc(when(m))}</h4>` : '') +
-        (set.length && ms.length === 1 ? table(['Setting', 'Value'], set.map(f => [nameOf(f.name), show(f)])) : '') +
-        `<p class="note">As written in ${esc(m.file)}, line ${m.line}:</p><pre>${esc(m.raw.join('\n'))}</pre>`;
-    }).join(''));
-  }
+  // "<title>_<from>_to_<to>_created_<date>_<time>.html", so reports sort by title and period and never share a name.
+  // Characters that some systems do not allow in file names become "-".
+  SDR.reportFileName = function (title, from, to, created) {
+    const name = title.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60).replace(/-$/, '');
+    return `${name || 'measurements'}_${from.slice(0, 10)}_to_${to.slice(0, 10)}_created_${created.replace(/:/g, '').replace(' ', '_')}.html`;
+  };
 
   SDR.buildReport = function (opts) {
+    const display = SDR.display(opts.config);
+    const show = (m, f) => withUnit(f, f.num === null ? f.value : display.number(m.type, f.name, f.value));
+    const difference = (m, v1, v2, g1, g2) => display.signed(m.type, 'Ch1 vs Ch2', SDR.channelDifference(v1, v2, g1, g2, SDR.levelUnit(m)));
+    const differenceHead = type => display.name(type, 'Ch1 vs Ch2') + ' (dB, calculated)';
+    // Plots say just "Ch1" unless the level has been given a name of its own.
+    const channelName = (type, c) => { const n = display.name(type, 'Level Ch' + c); return n === 'Level Ch' + c ? 'Ch' + c : n; };
+
+    function settingsLine(m) {
+      const by = n => { const f = SDR.field(m, n); return f ? show(m, f) : ''; };
+      const pair = n => { const a = by(n + ' Ch1'), b = by(n + ' Ch2'); return a === b ? a : [a && 'Ch1 ' + a, b && 'Ch2 ' + b].filter(Boolean).join(', '); };
+      const parts = [[display.name(m.type, 'Input'), by('Input')], ['Filter', by('Filter') || pair('Filter')], ['Gain', m.type === 'sweep' ? pair('Gain') : '']];
+      return parts.filter(p => p[1]).map(p => `${p[0]} <b>${esc(p[1])}</b>`).join(' · ');
+    }
+    function rawBlock(ms) {
+      return details('Settings and raw data', ms.map(m => {
+        const set = m.fields.filter(isSetting);
+        return (ms.length > 1 ? `<h4>${esc(when(m))}</h4>` : '') +
+          (set.length && ms.length === 1 ? table(['Setting', 'Value'], set.map(f => [display.name(m.type, f.name), show(m, f)])) : '') +
+          `<p class="note">As written in ${esc(m.file)}, line ${m.line}:</p><pre>${esc(m.raw.join('\n'))}</pre>`;
+      }).join(''));
+    }
+
     const charts = [];
     const chart = spec => {
       charts.push(spec);
       return `<div class="chart" data-chart="${charts.length - 1}"></div>`;
     };
-    const curveData = (name, points, line = true) => ({
+    const curveData = (type, name, points, line = true) => ({
       name, line, f: points.map(p => p.f), unit: (points.find(p => p.unit) || { unit: '' }).unit,
-      ch: [1, 2].map(c => ({ raw: SDR.curve(points, c, 'raw'), db: SDR.curve(points, c, 'db'), rel: SDR.curve(points, c, 'rel') }))
+      ft: points.map(p => (display.number(type, 'Frequency', p.ft) + ' ' + p.fu).trim()),
+      ch: [1, 2].map(c => ({ text: points.map(p => display.number(type, 'Level Ch' + c, p['t' + c])), raw: SDR.curve(points, c, 'raw'), db: SDR.curve(points, c, 'db'), rel: SDR.curve(points, c, 'rel') }))
     });
-    const compare = (curves, mode, what) => curves.length < 2 ? '' :
-      `<section class="card"><h3>Compare ${what}</h3>` + chart({ kind: 'compare', mode, curves }) + '</section>';
+    const plotText = type => ({ level: display.name(type, 'Plot level'), decimals: display.decimals(type, 'Plot level'), channels: [1, 2].map(c => channelName(type, c)) });
+    const compare = (type, curves, mode, what) => curves.length < 2 ? '' :
+      `<section class="card"><h3>Compare ${what}</h3>` + chart({ kind: 'compare', mode, curves, text: plotText(type) }) + '</section>';
 
     function sweepSection(ms) {
       const curves = [];
@@ -708,17 +899,18 @@ return Plotly;
         const pts = SDR.sweepPoints(m);
         let body = '<p class="note">This sweep has no readable points.</p>';
         if (pts.length) {
-          const c = curveData(when(m), pts);
+          const c = curveData('sweep', when(m), pts);
           curves.push(c);
           const u = SDR.levelUnit(m), g = n => (SDR.field(m, n) || { num: null }).num;
           body = `<p class="meta">${settingsLine(m)} · ${plural(pts.length, 'point')}, ${hzText(pts[0].f)} to ${hzText(pts[pts.length - 1].f)}</p>` +
-            chart({ kind: 'curve', mode: 'rel', curve: c }) +
-            details('Sweep data', table(['Time', 'Frequency (' + ((SDR.field(m, 'Unit for frequency') || {}).value || 'Hz') + ')', `Level Ch1 (${u})`, `Level Ch2 (${u})`, 'Ch1 vs Ch2 (dB, calculated)'],
-              m.sweep.rows.map(r => [r.time, r.text.freq, r.text.ch1, r.text.ch2, fixed(SDR.channelDifference(r.ch1, r.ch2, g('Gain Ch1'), g('Gain Ch2'), u), 2)]), { num: [1, 2, 3, 4] }));
+            chart({ kind: 'curve', mode: 'rel', curve: c, text: plotText('sweep') }) +
+            details('Sweep data', table(['Time', `${display.name('sweep', 'Frequency')} (${SDR.sweepFrequencyUnit(m)})`, ...[1, 2].map(c => display.name('sweep', 'Level Ch' + c) + (u ? ` (${u})` : '')), differenceHead('sweep')],
+              m.sweep.rows.map(r => [r.time, display.number('sweep', 'Frequency', r.text.freq), display.number('sweep', 'Level Ch1', r.text.ch1), display.number('sweep', 'Level Ch2', r.text.ch2),
+                difference(m, r.ch1, r.ch2, g('Gain Ch1'), g('Gain Ch2'))]), { num: [1, 2, 3, 4] }));
         }
         return `<section class="card"><h3>${esc(when(m))}</h3>${body}${rawBlock([m])}</section>`;
       });
-      return compare(curves, 'rel', 'sweeps') + cards.join('');
+      return compare('sweep', curves, 'rel', 'sweeps') + cards.join('');
     }
 
     function manualSection(ms) {
@@ -728,23 +920,23 @@ return Plotly;
         const title = when(first) + (s.length > 1 ? ' to ' + (last.date === first.date ? last.time : when(last)) : '');
         let plot = '';
         if (SDR.isCurve(pts)) {
-          const c = curveData(when(first), pts, SDR.isStepped(s));
+          const c = curveData('man', when(first), pts, SDR.isStepped(s));
           curves.push(c);
-          plot = chart({ kind: 'curve', mode: 'db', curve: c }) +
+          plot = chart({ kind: 'curve', mode: 'db', curve: c, text: plotText('man') }) +
             (c.line ? '' : '<p class="note">Shown as points without a line, because the readings were not taken in steady frequency order.</p>');
         }
         const names = uniq(s.flatMap(m => m.fields.filter(f => !isSetting(f)).map(f => f.name)));
         names.sort((a, b) => (/^Frequency$/i.test(b) - /^Frequency$/i.test(a)) || (/^Level/i.test(b) - /^Level/i.test(a)));
         const num = names.map((_, i) => i + 1).concat(names.length + 1);
         const val = (m, n) => { const f = SDR.field(m, n); return f ? f.num : null; };
-        const data = table(['Time', ...names.map(nameOf), 'Ch1 vs Ch2 (dB, calculated)'], s.map(m => [m.time,
-          ...names.map(n => { const f = SDR.field(m, n); return f ? show(f) : ''; }),
-          fixed(SDR.channelDifference(val(m, 'Level Ch1'), val(m, 'Level Ch2'), val(m, 'Gain Ch1'), val(m, 'Gain Ch2'), SDR.levelUnit(m)), 2)]), { num });
+        const data = table(['Time', ...names.map(n => display.name('man', n)), differenceHead('man')], s.map(m => [m.time,
+          ...names.map(n => { const f = SDR.field(m, n); return f ? show(m, f) : ''; }),
+          difference(m, val(m, 'Level Ch1'), val(m, 'Level Ch2'), val(m, 'Gain Ch1'), val(m, 'Gain Ch2'))]), { num });
         return `<section class="card"><h3>${esc(title)}</h3><p class="meta">${settingsLine(first)} · ${plural(s.length, 'reading')}</p>` +
           plot + (plot ? details('Readings', data) : data) + rawBlock(s) + '</section>';
       });
       return `<p class="note">Readings no more than ${SDR.SESSION_GAP_SECONDS / 60} minutes apart, with the same input and filters, are shown as one session.</p>` +
-        compare(curves, 'db', 'sessions') + cards.join('');
+        compare('man', curves, 'db', 'sessions') + cards.join('');
     }
 
     const TREND = { azi: /^(CT|Phase|. ?Level)/i, zen: /^Delay/i, rpm: /^Speed/i, wf: /^(W&F|Mod|Speed)/i };
@@ -756,9 +948,10 @@ return Plotly;
         const key = f.name + '|' + f.unit;
         if (!groups.has(key)) groups.set(key, { name: f.name, unit: f.unit, series: new Map() });
         const g = groups.get(key).series, t = f.track || 'No track';
-        if (!g.has(t)) g.set(t, { name: t, x: [], y: [] });
+        if (!g.has(t)) g.set(t, { name: t, x: [], y: [], text: [] });
         g.get(t).x.push(m.date + ' ' + m.time);
         g.get(t).y.push(f.num);
+        g.get(t).text.push(show(m, f));
       }
       const all = [...groups.values()].filter(g => new Set([...g.series.values()].flatMap(s => s.x)).size > 1);
       if (!all.length) return '';
@@ -766,7 +959,7 @@ return Plotly;
       const shown = tracks.slice(0, 8); // one fixed color per track; no more than eight can be told apart
       return '<section class="card"><h3>Over time</h3>' +
         (tracks.length > 8 ? `<p class="note">Tracks shown: ${esc(shown.join(', '))}. The tables include every track.</p>` : '') +
-        '<div class="grid">' + all.map(g => `<figure><figcaption>${esc(nameOf(g.name) + (g.unit ? ' (' + g.unit + ')' : ''))}</figcaption>` +
+        '<div class="grid">' + all.map(g => `<figure><figcaption>${esc(display.name(type, g.name) + (g.unit ? ' (' + g.unit + ')' : ''))}</figcaption>` +
           chart({ kind: 'trend', name: g.name, unit: g.unit, series: [...g.series.values()].filter(s => shown.includes(s.name)).map(s => Object.assign({ color: shown.indexOf(s.name) }, s)) }) +
           '</figure>').join('') + '</div></section>';
     }
@@ -776,9 +969,9 @@ return Plotly;
       return ms.map(m => {
         const results = m.fields.filter(f => !isSetting(f));
         const tracks = uniq(results.map(f => f.track)), names = uniq(results.map(f => f.name));
-        const cell = (n, t) => results.filter(f => f.name === n && f.track === t).map(show).join(', ');
+        const cell = (n, t) => results.filter(f => f.name === n && f.track === t).map(f => show(m, f)).join(', ');
         return `<section class="card"><h3>${esc(when(m))}</h3><p class="meta">${settingsLine(m)}</p>` +
-          (names.length ? table(['Result', ...tracks.map(t => t || 'Value')], names.map(n => [nameOf(n), ...tracks.map(t => cell(n, t))]), { num: tracks.map((_, i) => i + 1) })
+          (names.length ? table(['Result', ...tracks.map(t => t || 'Value')], names.map(n => [display.name(m.type, n), ...tracks.map(t => cell(n, t))]), { num: tracks.map((_, i) => i + 1) })
             : '<p class="note">No values were recorded.</p>') + rawBlock([m]) + '</section>';
       }).join('');
     }
@@ -789,9 +982,9 @@ return Plotly;
       names.sort((a, b) => /^(Gain|Level)/i.test(a) - /^(Gain|Level)/i.test(b));
       const rows = ms.flatMap(m => {
         const tracks = uniq(results(m).map(f => f.track));
-        return (tracks.length ? tracks : ['']).map(t => [when(m), t, ...names.map(n => results(m).filter(f => f.name === n && f.track === t).map(show).join(', '))]);
+        return (tracks.length ? tracks : ['']).map(t => [when(m), t, ...names.map(n => results(m).filter(f => f.name === n && f.track === t).map(f => show(m, f)).join(', '))]);
       });
-      return '<section class="card">' + table(['Date and time', 'Track', ...names.map(nameOf)], rows, { num: names.map((_, i) => i + 2) }) + rawBlock(ms) + '</section>';
+      return '<section class="card">' + table(['Date and time', 'Track', ...names.map(n => display.name(ms[0].type, n))], rows, { num: names.map((_, i) => i + 2) }) + rawBlock(ms) + '</section>';
     }
 
     const by = id => opts.measurements.filter(m => m.type === id);
@@ -803,7 +996,7 @@ return Plotly;
         : t.id === 'man' ? manualSection(ms)
         : t.id === 'azi' || t.id === 'other' ? trends(ms, t.id) + trackCards(ms)
         : trends(ms, t.id) + rowTable(ms);
-      return `<section class="type" id="${t.id}"><h2>${esc(t.label)} <span class="count">${ms.length}</span></h2>${body}</section>`;
+      return `<section class="type" id="${t.id}"><h2>${esc(display.type(t.id))} <span class="count">${ms.length}</span></h2>${body}</section>`;
     }).join('');
 
     const ms = opts.measurements, r = opts.range;
@@ -821,7 +1014,7 @@ return Plotly;
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:">
-<title>${esc(title)}</title>
+<title>${esc(title)}, ${esc(period)}</title>
 <style>${opts.assets.css}</style>
 </head>
 <body>
@@ -830,11 +1023,11 @@ return Plotly;
 <h1>${esc(title)}</h1>
 <p class="period">${esc(period)}</p>
 <p class="meta">${plural(ms.length, 'measurement')} · Created ${esc(opts.created)}</p>
-<nav aria-label="Measurement types">${types.map(t => `<a href="#${t.id}">${esc(t.label)} <span class="count">${by(t.id).length}</span></a>`).join('')}</nav>
+<nav aria-label="Measurement types">${types.map(t => `<a href="#${t.id}">${esc(display.type(t.id))} <span class="count">${by(t.id).length}</span></a>`).join('')}</nav>
 </header>
 ${sections}
 ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h2><p class="note">These cover all the files that were read, not only the selected period.</p>${issues}</section>` : ''}
-<footer><p><b>How dB values are calculated.</b> Recorded levels include the channel gain. The dB plots and “Ch1 vs Ch2” subtract each channel's recorded gain, so readings taken at different gains can be compared. CAL values are listed but not applied again. “Recorded” shows levels exactly as the box wrote them.</p></footer>
+<footer><p><b>How dB values are calculated.</b> Recorded levels include the channel gain. The dB plots and “${esc(display.name('', 'Ch1 vs Ch2'))}” subtract each channel's recorded gain, so readings taken at different gains can be compared. CAL values are listed but not applied again. “Recorded” shows levels exactly as the box wrote them.</p></footer>
 </main>
 <noscript><p>Plots need JavaScript. The tables work without it.</p></noscript>
 <script type="application/json" id="charts">${json}<\/script>
@@ -846,12 +1039,118 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 </script>
+<script>// The settings window behind the cog. Works on a copy, so Cancel leaves everything as it was.
+(function (root) {
+  'use strict';
+  const SDR = root.SDR;
+  const $ = id => document.getElementById(id);
+  const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+  SDR.settingsDialog = function (on) {
+    const dialog = $('settings');
+    let draft, catalog;
+
+    const copy = c => SDR.parseConfig(JSON.stringify(c)).config;
+    const section = (create) => {
+      const scope = $('scope').value;
+      if (!scope) return draft.values;
+      if (!draft.overrides[scope] && create) draft.overrides[scope] = Object.create(null);
+      return draft.overrides[scope] || {};
+    };
+    function set(target, key, prop, value) {
+      const e = Object.assign({}, target[key]);
+      if (value === undefined) delete e[prop]; else e[prop] = value;
+      if (Object.keys(e).length) target[key] = e; else delete target[key];
+    }
+    const tidy = () => { // leave out types without settings of their own
+      for (const id of Object.keys(draft.overrides)) if (!Object.keys(draft.overrides[id]).length) delete draft.overrides[id];
+      return copy(draft);
+    };
+    const row = (...cells) => make('tr', {}, ...cells.map(c => make('td', {}, c)));
+
+    function render() {
+      const scope = $('scope').value;
+      $('typeNames').hidden = Boolean(scope);
+      $('typeNames').tBodies[0].replaceChildren(...SDR.TYPES.map(t => {
+        const input = make('input', { type: 'text', maxLength: 80, placeholder: SDR.display().type(t.id), value: (draft.types[t.id] || {}).name || '' });
+        input.setAttribute('aria-label', 'Display name for ' + t.label);
+        input.oninput = () => set(draft.types, t.id, 'name', input.value.trim() || undefined);
+        return row(t.label, input);
+      }));
+
+      // Placeholders show what applies when a field is left empty.
+      const inherited = SDR.display(scope ? { types: {}, values: draft.values, overrides: {} } : null);
+      const mine = section(false);
+      const fields = catalog.filter(e => !scope || e.types.includes(scope));
+      for (const field of Object.keys(mine)) {
+        if (!fields.some(e => e.field === field)) fields.push({ field, types: [], numeric: true, sample: '', unit: '', missing: true });
+      }
+      $('valueNames').hidden = !fields.length;
+      $('noValues').hidden = Boolean(fields.length);
+      $('valueNames').tBodies[0].replaceChildren(...fields.map(e => {
+        const now = mine[e.field] || {}, base = inherited.decimals(scope, e.field);
+        const name = make('input', { type: 'text', maxLength: 80, placeholder: inherited.name(scope, e.field), value: now.name || '' });
+        const decimals = make('input', { type: 'number', min: 0, max: SDR.MAX_DECIMALS, step: 1, placeholder: base === undefined ? 'All' : String(base), value: now.decimals === undefined ? '' : now.decimals });
+        name.setAttribute('aria-label', 'Display name for ' + e.field);
+        decimals.setAttribute('aria-label', 'Decimals for ' + e.field);
+        const example = make('span', { className: 'muted' });
+        const update = () => {
+          const d = SDR.display(draft).decimals(scope, e.field);
+          example.textContent = e.missing ? 'Not in these files' : e.field in SDR.CALCULATED ? SDR.CALCULATED[e.field]
+            : ((e.numeric ? SDR.roundText(e.sample, d) : e.sample) + ' ' + e.unit).trim();
+        };
+        name.oninput = () => set(section(true), e.field, 'name', name.value.trim() || undefined);
+        decimals.oninput = () => {
+          if (decimals.validity.valid) set(section(true), e.field, 'decimals', decimals.value === '' ? undefined : Number(decimals.value));
+          update();
+        };
+        update();
+        return row(e.field, name, e.numeric ? decimals : '', example);
+      }));
+    }
+
+    $('scope').onchange = () => { if (!$('settingsForm').reportValidity()) { $('scope').value = $('scope').dataset.last; return; } $('scope').dataset.last = $('scope').value; render(); };
+    $('settingsForm').onsubmit = () => on.done(tidy());
+    $('settingsCancel').onclick = () => dialog.close();
+    $('configSave').onclick = () => {
+      if (!$('settingsForm').reportValidity()) return;
+      on.save(tidy());
+      $('settingsNote').textContent = 'Saved. Move report-config.json from your downloads to your results folder.';
+    };
+    $('configReset').onclick = () => { draft = SDR.emptyConfig(); $('settingsNote').textContent = 'Reset. Choose Done to use the defaults.'; render(); };
+    $('configLoad').onclick = () => { $('configFile').value = ''; $('configFile').click(); };
+    $('configFile').onchange = async () => {
+      const file = $('configFile').files[0];
+      if (!file) return;
+      const r = await on.read(file);
+      if (r.config) { draft = r.config; render(); }
+      $('settingsNote').textContent = [r.config ? `Loaded ${file.name}. Choose Done to use it.` : '', ...r.problems].filter(Boolean).join(' ');
+    };
+
+    return {
+      open(config, measurements) {
+        draft = copy(config);
+        catalog = SDR.catalog(measurements);
+        const present = SDR.TYPES.filter(t => measurements.some(m => m.type === t.id) || draft.overrides[t.id]);
+        $('scope').replaceChildren(new Option('All measurement types', ''), ...present.map(t => new Option('Only ' + t.label, t.id)));
+        $('scope').dataset.last = '';
+        $('settingsNote').textContent = '';
+        render();
+        dialog.showModal();
+      }
+    };
+  };
+})(globalThis);
+</script>
 <script>// The page people open: choose files, choose a period, create and save the report.
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
   const MAX_BYTES = 50 * 1024 * 1024;
   let data = null, report = null, reading = 0;
+  const CONFIG_FILE = 'report-config.json';
+  let config = SDR.emptyConfig(), configFrom = '', configNotes = [];
+  let unsaved = false; // settings edited here and not yet saved to a file
 
   function decode(buffer) {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
@@ -859,10 +1158,19 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
   }
 
   const pathOf = f => f.webkitRelativePath || f.name;
-  async function load(files, extra = []) {
+  const depth = f => pathOf(f).split('/').length;
+  // "picked" is true when the user chose the files one by one; then a renamed copy of the settings file counts too.
+  async function load(files, extra = [], picked = false) {
     const run = ++reading;
-    const txt = [...files].filter(f => /\.txt$/i.test(f.name) && !f.name.startsWith('.'))
-      .sort((a, b) => pathOf(a).split('/').length - pathOf(b).split('/').length || (pathOf(a) < pathOf(b) ? -1 : 1)); // browsers list files in different orders
+    const all = [...files].filter(f => !f.name.startsWith('.'))
+      .sort((a, b) => depth(a) - depth(b) || (pathOf(a) < pathOf(b) ? -1 : 1)); // browsers list files in different orders
+    const txt = all.filter(f => /\.txt$/i.test(f.name));
+    const settings = all.filter(f => f.name.toLowerCase() === CONFIG_FILE || (picked && /^report-config.*\.json$/i.test(f.name)));
+    if (settings.length && !txt.length && !extra.length) { // only settings: keep the measurements
+      await useConfigFile(settings[0], picked);
+      changed();
+      return;
+    }
     $('status').textContent = 'Reading files…';
     const parsed = [], skipped = [], problems = [...extra];
     for (const f of txt) {
@@ -876,29 +1184,70 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
       }
       if (run !== reading) return; // a newer selection has replaced this one
     }
+    if (settings.length) await useConfigFile(settings[0], false);
+    else if (configFrom && !unsaved) { config = SDR.emptyConfig(); configFrom = ''; configNotes = []; } // belonged to the previous folder
+    if (run !== reading) return;
+    if (settings.length > 1) configNotes.push(`${settings.length} settings files were found; only ${pathOf(settings[0])} was considered.`);
+
     data = SDR.combine(parsed);
     data.warnings = problems.concat(data.warnings);
     report = null;
     $('result').hidden = true;
     $('preview').srcdoc = '';
 
-    const n = data.measurements.length, c = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+    const n = data.measurements.length;
     $('status').textContent = n
-      ? `Found ${c(n, 'measurement')} in ${c(parsed.length, 'file')}.` + (skipped.length ? ` ${c(skipped.length, 'other text file')} skipped.` : '')
+      ? `Found ${count(n, 'measurement')} in ${count(parsed.length, 'file')}.` + (skipped.length ? ` ${count(skipped.length, 'other text file')} skipped.` : '')
       : txt.length ? 'No measurements were found in the text files you chose.' : 'No .txt files were found in your selection.';
-    const issues = data.notes.concat(data.warnings.map(w => w.file + (w.line ? ', line ' + w.line : '') + ': ' + w.text));
-    $('issues').hidden = !issues.length;
-    $('issues').querySelector('summary').textContent = c(issues.length, 'note') + ' from reading the files';
-    $('issues').querySelector('ul').replaceChildren(...issues.slice(0, 500).map(t => Object.assign(document.createElement('li'), { textContent: t })));
     $('options').hidden = !n;
     if (n) { typeRows(); allDates(); }
+    showNotes();
+  }
+  const count = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+
+  // Returns the problems found. Edits that were not saved are never replaced unless the user asked for it.
+  async function useConfigFile(file, asked) {
+    if (unsaved && !asked) {
+      configNotes = [`${file.name} was not used, because you have unsaved settings. To use it, open Settings and choose “Load settings file”.`];
+      return configNotes;
+    }
+    const r = await readConfig(file);
+    configNotes = r.problems.map(p => file.name + ': ' + p);
+    if (r.config) { config = r.config; unsaved = false; configFrom = file.name; }
+    return configNotes;
+  }
+  async function readConfig(file) {
+    if (file.size > 1024 * 1024) return { config: null, problems: ['The settings file is larger than 1 MB, so it was not used.'] };
+    try { return SDR.parseConfig(decode(await file.arrayBuffer())); }
+    catch (e) { return { config: null, problems: ['Could not be read: ' + e.message] }; }
+  }
+  function showNotes() {
+    const unused = data ? SDR.unusedNames(config, data.measurements) : [];
+    const issues = configNotes.concat(
+      unused.length ? ['The settings name values that are not in these files: ' + unused.join(', ')] : [],
+      data ? data.notes.concat(data.warnings.map(w => w.file + (w.line ? ', line ' + w.line : '') + ': ' + w.text)) : []);
+    $('configStatus').textContent = unsaved ? 'Using your own names and decimals (not saved to a file).'
+      : configFrom ? 'Names and decimals from ' + configFrom + '.' : '';
+    $('issues').hidden = !issues.length;
+    $('issues').querySelector('summary').textContent = count(issues.length, 'note') + ' from reading the files';
+    $('issues').querySelector('ul').replaceChildren(...issues.slice(0, 500).map(t => Object.assign(document.createElement('li'), { textContent: t })));
+  }
+  // After new settings: refresh what is on the page, keeping the period and the ticked types.
+  function changed() {
+    showNotes();
+    if (!data || !data.measurements.length) return;
+    const off = [...$('types').querySelectorAll('input:not(:checked)')].map(i => i.value);
+    typeRows();
+    for (const i of $('types').querySelectorAll('input')) i.checked = !off.includes(i.value);
+    update();
+    if (report) $('stale').textContent = 'You changed the settings. Create the report again to update it.';
   }
 
   function typeRows() {
     $('types').tBodies[0].replaceChildren(...SDR.TYPES.filter(t => data.measurements.some(m => m.type === t.id)).map(t => {
       const ms = data.measurements.filter(m => m.type === t.id), tr = document.createElement('tr');
       const label = document.createElement('label');
-      label.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, value: t.id }), ' ' + t.label);
+      label.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: true, value: t.id }), ' ' + SDR.display(config).type(t.id));
       const cells = [label, '', String(ms.length), ms[0].date, ms[ms.length - 1].date];
       cells.forEach((c, i) => { const td = document.createElement('td'); td.append(c); if (i === 1 || i === 2) td.className = 'n'; tr.append(td); });
       tr.dataset.type = t.id;
@@ -927,29 +1276,36 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
       : reversed ? 'The “from” date is after the “to” date.'
       : !s.types.length ? 'Choose at least one measurement type.'
       : n ? n + (n === 1 ? ' measurement' : ' measurements') + ' will be included.' : 'No measurements in this period.';
+    $('fileName').textContent = n && !bad ? 'File name: ' + fileName(s, $('title').value.trim(), timestamp()).replace(/created_.*/, 'created_<date>_<time>.html') : '';
     if (report) $('stale').textContent = 'You changed the selection. Create the report again to update it.';
   }
 
+  function timestamp() {
+    const d = new Date(), two = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+  }
+  const fileName = (s, title, created) => SDR.reportFileName(title,
+    s.range.from || s.measurements[0].stamp, s.range.to || s.measurements[s.measurements.length - 1].stamp, created);
   function create(e) {
     e.preventDefault();
     const s = selection();
     if (!s.measurements.length) return;
-    const now = new Date(), two = n => String(n).padStart(2, '0');
+    const created = timestamp(), title = $('title').value.trim();
     const html = SDR.buildReport(Object.assign(s, {
-      title: $('title').value.trim(), notes: data.notes, warnings: data.warnings,
-      created: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`,
+      config, title, notes: data.notes, warnings: data.warnings,
+      created,
       assets: { css: $('asset-css').textContent, runtime: $('asset-runtime').textContent, plotly: $('asset-plotly').textContent }
     }));
-    const from = s.range.from || s.measurements[0].stamp, to = s.range.to || s.measurements[s.measurements.length - 1].stamp;
-    report = { html, name: `measurement-report_${from.slice(0, 10)}_to_${to.slice(0, 10)}.html` };
+    report = { html, name: fileName(s, title, created) };
+    $('savedAs').textContent = report.name;
     $('stale').textContent = '';
     $('preview').srcdoc = html;
     $('result').hidden = false;
     $('result').scrollIntoView({ behavior: 'smooth' });
   }
-  function save() {
-    const url = URL.createObjectURL(new Blob([report.html], { type: 'text/html' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: report.name });
+  function download(text, name, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.append(a);
     a.click();
     a.remove();
@@ -971,7 +1327,7 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
         if (!batch.length) return;
         for (const e of batch) {
           if (e.isDirectory) await walk(e);
-          else if (/\.txt$/i.test(e.name)) files.push(await new Promise((ok, no) => e.file(ok, no)));
+          else if (/\.txt$/i.test(e.name) || e.name.toLowerCase() === CONFIG_FILE) files.push(await new Promise((ok, no) => e.file(ok, no)));
         }
       }
     };
@@ -979,24 +1335,38 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
       try { await walk(d); }
       catch (e) { problems.push({ file: d.name, line: 0, text: 'This browser could not read a dropped folder. Use “Choose folder” instead.' }); }
     }
-    return load(files.filter(Boolean), problems);
+    return load(files.filter(Boolean), problems, !dirs.length);
   }
 
   for (const [button, input] of [['pickFolder', 'folder'], ['pickFiles', 'files']]) {
     $(button).onclick = () => { $(input).value = ''; $(input).click(); };
-    $(input).onchange = () => { if ($(input).files.length) load($(input).files); };
+    $(input).onchange = () => { if ($(input).files.length) load($(input).files, [], input === 'files'); };
   }
   // Dropping anywhere on the page works, so a near miss does not open the text file instead.
-  let depth = 0;
-  addEventListener('dragenter', e => { e.preventDefault(); depth++; $('drop').classList.add('over'); });
-  addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').classList.remove('over'); } });
+  let inside = 0;
+  addEventListener('dragenter', e => { e.preventDefault(); inside++; $('drop').classList.add('over'); });
+  addEventListener('dragleave', () => { if (--inside <= 0) { inside = 0; $('drop').classList.remove('over'); } });
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => { e.preventDefault(); depth = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
+  addEventListener('drop', e => { e.preventDefault(); inside = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
 
   $('options').addEventListener('input', update);
   $('options').addEventListener('submit', create);
   $('allDates').onclick = allDates;
-  $('save').onclick = save;
+  $('save').onclick = () => download(report.html, report.name, 'text/html');
+  const settings = SDR.settingsDialog({
+    read: readConfig,
+    save: c => {
+      download(JSON.stringify(c, null, 2) + '\n', CONFIG_FILE, 'application/json');
+      config = c; unsaved = false; configFrom = CONFIG_FILE; configNotes = [];
+      changed();
+    },
+    done: c => {
+      if (JSON.stringify(c) === JSON.stringify(config)) return;
+      config = c; unsaved = true; configFrom = ''; configNotes = [];
+      changed();
+    }
+  });
+  $('cog').onclick = () => settings.open(config, data ? data.measurements : []);
   $('licences').onclick = () => { $('licenceText').hidden = !$('licenceText').hidden; };
 })();
 </script>

@@ -1,4 +1,6 @@
 .DS_Store
 node_modules/
 # Example measurement files stay out of git
+/examples/
+/examples.zip
 /*Results.txt
