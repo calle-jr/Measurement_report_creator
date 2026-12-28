@@ -42,3 +42,11 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .row.end { justify-content: flex-end; }
 dialog input[type=text] { width: 100%; min-width: 130px; } dialog input[type=number] { width: 72px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
 dialog input:invalid { border-color: #dc3c3d; }
+#detailsForm { margin: 0 0 18px; } #detailsForm summary { font-weight: 600; margin-bottom: 6px; }
+#detailFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 8px 24px; }
+#detailFields fieldset { min-width: 0; } #detailFields legend { margin-bottom: 4px; font-size: 15px; }
+#detailFields label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+#detailFields .control { display: flex; align-items: center; gap: 6px; } #detailFields .control > :first-child { flex: 1; min-width: 0; width: 100%; }
+#detailFields input { font: inherit; font-size: 15px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+#detailFields .control input { min-width: 0; } #detailFields .control > .sign { flex: none; width: auto; } #detailFields .control > .sign + input, #detailFields .control > input { flex: 1; width: 100%; }
+#detailFields label > input { width: 100%; margin-top: 6px; }

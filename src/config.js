@@ -4,23 +4,94 @@
   const SDR = root.SDR = root.SDR || {};
 
   // Names and decimals everyone gets. Type names are in SDR.TYPES (parser.js).
-  // Values are listed by the exact name the box writes. The last two are calculated by this app.
+  // Values are listed by the exact name the box writes. The last three are calculated by this app.
   SDR.DEFAULT_CONFIG = {
     types: {},
     values: {
       'Prefered level': { name: 'Preferred level' },
+      'Used Channel': { name: 'Used channel' },
+      'CT Ch1/Ch2': { name: 'Crosstalk' },
+      'CT Ch2/Ch1': { name: 'Crosstalk' },
+      'Phase Ch2 vs Ch1': { name: 'Phase' },
+      'Phase Ch1 vs Ch2': { name: 'Phase' },
+      'Delay Ch2 vs Ch1': { name: 'Delay' },
+      'Mod. frequency': { name: 'Modulation Frequency' },
       'Ch1 vs Ch2': { decimals: 2 },
-      'Plot level': { name: 'Level', decimals: 2 }
+      'Plot level': { name: 'Level', decimals: 2 },
+      'Δ CT': { decimals: 1 }
     },
     overrides: {}
   };
-  SDR.CALCULATED = { 'Ch1 vs Ch2': 'Calculated, dB', 'Plot level': 'Plot axis, and decimals of dB values in plots' };
+  SDR.CALCULATED = {
+    'Ch1 vs Ch2': 'Calculated, dB', 'Plot level': 'Plot axis, and decimals of calculated dB levels',
+    'Δ CT': 'Calculated, dB'
+  };
+  const calculatedFor = type => ['sweep', 'spot', 'man'].includes(type) ? ['Ch1 vs Ch2', 'Plot level'] : type === 'azi' ? ['Δ CT'] : [];
+
+  // The form with details that are not in the measurement files. Values are kept as text.
+  // units: a choice of units. range: a second box for the upper end. other: a text box for the last option.
+  // decimals: always shown that way. signed: shown with a plus sign. "type": shown in that section, not at the top.
+  SDR.DETAILS = [
+    { id: 'system', title: 'System info', fields: [
+      { id: 'date', label: 'Date', type: 'date' },
+      { id: 'owner', label: 'Owner' },
+      { id: 'turntable', label: 'Turntable' },
+      { id: 'tonearm', label: 'Tonearm' },
+      { id: 'tonearmLength', label: 'Tonearm length', type: 'number', unit: 'inches' },
+      { id: 'geometry', label: 'Geometry', options: ['Baerwald', 'Löfgren B', 'Stevenson', 'Other'], other: true },
+      { id: 'recommendedVtf', label: 'Recommended VTF', type: 'number', unit: 'gram', range: true, decimals: 1 },
+      { id: 'specifiedCt', label: 'Specified CT', type: 'number', unit: 'dB' }
+    ] },
+    { id: 'tracking', title: 'VTF & AS', fields: [
+      { id: 'vtf', label: 'VTF', type: 'number', unit: 'gram', decimals: 1 },
+      { id: 'antiskating', label: 'Antiskating', type: 'number', units: ['gram', 'mm'], decimals: 1 },
+      { id: 'testRecord', label: 'Test record' },
+      { id: 'trackingAbility', label: 'Tracking ability', type: 'number', unit: 'dB', signed: true }
+    ] },
+    { id: 'resonance', title: 'PU-Tonearm resonance', fields: [
+      { id: 'frequency', label: 'Resonance frequency', type: 'number', unit: 'Hz' },
+      { id: 'testRecord', label: 'Test record' },
+      { id: 'track', label: 'Track' }
+    ] },
+    ...['man', 'sweep', 'spot'].map(type => ({ id: type, type, title: SDR.typeLabel(type), fields: [
+      { id: 'testRecord', label: 'Test record' },
+      { id: 'track', label: 'Track' }
+    ] }))
+  ];
+  // Every value a section can hold: [{ key, options, type }].
+  const detailKeys = s => s.fields.flatMap(f => [
+    { key: f.id, options: f.options, type: f.type },
+    ...(f.units ? [{ key: f.id + 'Unit', options: f.units }] : []),
+    ...(f.range ? [{ key: f.id + 'To', type: f.type }] : []),
+    ...(f.other ? [{ key: f.id + 'Other' }] : [])
+  ]);
+  function detailText(f, d) {
+    const get = suffix => own(d, f.id + suffix);
+    const number = v => {
+      const n = SDR.toNumber(v);
+      if (n === null) return v;
+      const s = f.decimals === undefined ? v.replace(',', '.') : n.toFixed(f.decimals);
+      return f.signed && n > 0 && !s.startsWith('+') ? '+' + s : s;
+    };
+    let v = get('');
+    if (f.range) v = [v, get('To')].filter(Boolean).sort((a, b) => SDR.toNumber(a) - SDR.toNumber(b)).map(number).join(' – ');
+    else if (v && f.type === 'number') v = number(v);
+    if (!v) return '';
+    if (f.other && v === f.options[f.options.length - 1] && get('Other')) return v + ': ' + get('Other');
+    const unit = f.units ? get('Unit') || f.units[0] : f.unit;
+    return v + (unit ? ' ' + unit : '');
+  }
+  // [{ type, title, items: [[label, text]] }], without anything that was left empty.
+  SDR.detailLines = details => SDR.DETAILS.map(s => ({
+    type: s.type, title: s.title,
+    items: s.fields.map(f => [f.label, detailText(f, own(details, s.id))]).filter(i => i[1])
+  })).filter(s => s.items.length);
   SDR.MAX_DECIMALS = 6;
 
   const own = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
   const isObject = o => o !== null && typeof o === 'object' && !Array.isArray(o);
   const dict = () => Object.create(null);
-  SDR.emptyConfig = () => ({ version: 1, types: dict(), values: dict(), overrides: dict() });
+  SDR.emptyConfig = () => ({ version: 1, types: dict(), values: dict(), overrides: dict(), details: dict() });
 
   // Keeps everything that is valid and describes the rest in problems.
   SDR.parseConfig = function (text) {
@@ -30,7 +101,7 @@
     catch (e) { return { config: null, problems: ['The settings file is not valid JSON, so it was not used. ' + e.message] }; }
     if (!isObject(input)) return { config: null, problems: ['The settings file does not contain settings, so it was not used.'] };
     if (input.version !== undefined && input.version !== 1) problems.push('The settings file has version ' + JSON.stringify(input.version) + '; this app understands version 1.');
-    for (const k of Object.keys(input)) if (!['version', 'types', 'values', 'overrides'].includes(k)) problems.push(`Unknown section "${k}" was ignored.`);
+    for (const k of Object.keys(input)) if (!['version', 'types', 'values', 'overrides', 'details'].includes(k)) problems.push(`Unknown section "${k}" was ignored.`);
 
     const section = (o, where) => {
       if (o === undefined) return [];
@@ -59,6 +130,19 @@
       const target = dict();
       for (const [n, e] of section(o, `overrides, "${id}"`)) put(target, n, entry(e, `"${n}" for ${id}`, true));
       put(config.overrides, id, target);
+    }
+    for (const [id, o] of section(input.details, 'details')) {
+      const spec = SDR.DETAILS.find(s => s.id === id), target = dict();
+      if (!spec) { problems.push(`Unknown details "${id}" were ignored.`); continue; }
+      for (const [k, v] of section(o, `details, "${id}"`)) {
+        const f = detailKeys(spec).find(x => x.key === k);
+        const text = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim().slice(0, 200) : null;
+        const ok = f && text !== null && (text === '' || (f.options ? f.options.includes(text)
+          : f.type === 'number' ? SDR.toNumber(text) !== null : f.type === 'date' ? /^\d{4}-\d{2}-\d{2}$/.test(text) : true));
+        if (!ok) problems.push(`details, "${id}": "${k}" was ignored.`);
+        else if (text) target[k] = text;
+      }
+      put(config.details, id, target);
     }
     return { config, problems };
   };
@@ -112,11 +196,11 @@
       for (const f of m.fields) add(m.type, f.name, f.value, f.unit, f.num !== null);
       if (m.sweep && m.sweep.rows.length) {
         const r = m.sweep.rows[0], u = SDR.levelUnit(m);
-        add('sweep', 'Frequency', r.text.freq, SDR.sweepFrequencyUnit(m), true);
-        add('sweep', 'Level Ch1', r.text.ch1, u, r.ch1 !== null);
-        add('sweep', 'Level Ch2', r.text.ch2, u, r.ch2 !== null);
+        add(m.type, 'Frequency', r.text.freq, SDR.sweepFrequencyUnit(m), true);
+        add(m.type, 'Level Ch1', r.text.ch1, u, r.ch1 !== null);
+        add(m.type, 'Level Ch2', r.text.ch2, u, r.ch2 !== null);
       }
-      if (m.type === 'sweep' || m.type === 'man') for (const n of Object.keys(SDR.CALCULATED)) add(m.type, n, '', '', true);
+      for (const n of calculatedFor(m.type)) add(m.type, n, '', '', true);
     }
     return [...found.values()].sort((a, b) => (a.field in SDR.CALCULATED) - (b.field in SDR.CALCULATED) || a.field.localeCompare(b.field, 'en'));
   };

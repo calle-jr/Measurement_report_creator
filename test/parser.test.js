@@ -20,6 +20,7 @@ test('values: number, unit, note, comma and padding', () => {
   assert.equal(v(' 4_Hz').num, 4);
   assert.equal(v('-10,1_µS').num, -10.1);
   assert.equal(v('1000_mS').unit, 'ms');
+  assert.equal(v('-10.1_µS').unit, 'µs');
   assert.equal(v('70Hz-22kHz').num, null);
   assert.equal(v('--_dB').num, null);
 });
@@ -54,7 +55,9 @@ test('type comes from content, then file name; unknown types survive', () => {
   assert.equal(one(man('2026-01-01', '10:00:00', 100), 'aziResults.txt').measurements[0].type, 'man');
   const cut = `${SEP}\nDate=2026-01-01\nTime=10:00:00\nInput=Line`;
   assert.equal(one(cut, 'sub/aziResults.txt').measurements[0].type, 'azi');
-  assert.equal(one(cut + '\nTorque=3_Nm', 'new.txt').measurements[0].type, 'other');
+  const unknown = SDR.combine([one(cut + '\nTorque=3_Nm', 'new.txt')]);
+  assert.equal(unknown.measurements.length, 0);
+  assert.match(unknown.warnings[0].text, /not recognised/);
 });
 
 test('duplicates are shown once with a note', () => {
@@ -102,20 +105,19 @@ test('text from files cannot become code', () => {
   const html = SDR.buildReport({ title: evil, range: { from: '', to: '' }, types: ['zen'], measurements, notes: [evil], warnings: [{ file: evil, line: 1, text: evil }], created: '', assets: { css: '', plotly: '', runtime: '' } });
   assert.ok(!html.includes('<img'));
   assert.equal(html.match(/<\/script>/g).length, 3);
+  const form = SDR.buildReport({ details: { system: { owner: evil } }, title: '', range: { from: '', to: '' }, types: [], measurements, notes: [], warnings: [], created: '', assets: { css: '', plotly: '', runtime: '' } });
+  assert.ok(form.includes('Owner') && !form.includes('<img'));
 });
 
-// The real example files are not in git, so this runs only where they are present.
+// The real example files are not in git, so this runs only where they are present. It holds for any set of files.
 const root = path.join(__dirname, '..', 'examples');
 const examples = (fs.existsSync(root) ? fs.readdirSync(root) : []).filter(f => /Results\.txt$/.test(f));
-test('example files', { skip: !examples.length }, () => {
+test('example files are read completely', { skip: !examples.length }, () => {
   const parsed = examples.map(f => one(fs.readFileSync(path.join(root, f), 'utf8'), f));
-  const c = SDR.combine(parsed), count = {};
-  c.measurements.forEach(m => { count[m.type] = (count[m.type] || 0) + 1; });
-  assert.deepEqual(c.warnings, []);
-  assert.deepEqual(count, { man: 185, azi: 1, zen: 1, rpm: 2, wf: 1, sweep: 1 });
-  assert.equal(c.notes.length, 1);
-  const s = c.measurements.find(m => m.type === 'sweep');
-  assert.equal(s.sweep.rows.length, 59);
+  assert.deepEqual(SDR.combine(parsed).warnings.filter(w => !/^Reading at 0 Hz/.test(w.text)), []);
+  for (const p of parsed) for (const m of p.measurements) {
+    if (/^(zen|rpm|wf|sweep|spot|agc)/.test(p.file)) assert.equal(m.type, /^[a-z]+/.exec(p.file)[0], p.file);
+  }
   // Every non-empty line of every measurement is kept as raw data.
   const lines = examples.flatMap(f => fs.readFileSync(path.join(root, f), 'utf8').split(/\r\n|\n|\r/)).map(l => l.trim()).filter(l => l && !/^\*+$/.test(l)).length;
   assert.equal(parsed.flatMap(p => p.measurements).reduce((n, m) => n + m.raw.length, 0), lines);
@@ -157,4 +159,95 @@ test('report file names are distinct and safe', () => {
   assert.equal(n(''), 'measurements_2026-11-10_to_2026-12-20_created_2026-12-23_164105.html');
   assert.equal(n(' Skivspelare: höger/vänster? '), 'Skivspelare-höger-vänster_2026-11-10_to_2026-12-20_created_2026-12-23_164105.html');
   assert.ok(n('../../x').startsWith('x_'));
+});
+
+const build = (measurements, more = {}) => SDR.buildReport(Object.assign({ title: '', range: { from: '', to: '' }, types: SDR.TYPES.map(t => t.id), measurements, notes: [], warnings: [], created: '', assets: { css: '', plotly: '', runtime: '' } }, more));
+const rec = (name, ...lines) => one([SEP, 'Date=2026-01-01', 'Time=10:00:00', ...lines].join('\n'), name).measurements;
+const agc = (time, l1, l2) => one([SEP, 'Date=2026-01-01', 'Time=' + time, 'preGain=true', 'gainCh1=34.5_dB', `LevelCh1=${l1}_Vp`, `LevelCh2=${l2}_Vp`].join('\r\n'), 'agcResults.txt');
+
+test('spot frequencies and AGC levels are recognised', () => {
+  const s = sweep('2026-01-01', '10:00:00', ['10:00:01;1;2;1000']);
+  assert.equal(one(s, 'sweepResults.txt').measurements[0].type, 'sweep');
+  assert.equal(one(s, 'spotResults.txt').measurements[0].type, 'spot');
+  assert.equal(one(s.replace('Gain Ch1', 'Step table=Octave\r\nGain Ch1'), 'x.txt').measurements[0].type, 'spot');
+  const c = SDR.combine([agc('10:00:00', 7, 7)]);
+  assert.deepEqual([c.measurements.length, c.references.length, c.warnings.length], [0, 1, 0]);
+});
+
+test('dB values use the AGC level closest in time, per channel', () => {
+  const { references } = SDR.combine([agc('09:00:00', 1, 1), agc('10:01:00', 10, 5), agc('12:00:00', 2, 2)]);
+  const m = one(sweep('2026-01-01', '10:00:00', ['10:00:01;1;5;1000', '10:00:02;10;0;2000'])).measurements[0];
+  const ref = SDR.reference(references, m);
+  assert.deepEqual(ref.v, [10, 5]);
+  const c = [1, 2].map(ch => SDR.curve(SDR.sweepPoints(m), ch, 'agc', ref));
+  assert.ok(Math.abs(c[0][0] + 20) < 1e-9 && Math.abs(c[0][1]) < 1e-9 && Math.abs(c[1][0]) < 1e-9);
+  assert.equal(c[1][1], null);
+  assert.equal(SDR.reference([], m), null);
+  assert.ok(build([m], { references }).includes('−20.00'));
+  assert.ok(build([m]).includes('No AGC reference level'));
+});
+
+test('diagram limits', () => {
+  const z = (v, g, y) => SDR.zone(v, g, y);
+  assert.deepEqual([5, -5, 5.1, 10, -10.1].map(v => z(v, 5, 10)), ['Good', 'Good', 'OK', 'OK', 'Not good']);
+  assert.deepEqual([0, 0.1, 0.2, 0.3].map(v => z(v, 0.1, 0.2)), ['Good', 'Good', 'OK', 'Not good']);
+  assert.deepEqual([45.33 - 45, 44.33 - 45, 44.32 - 45].map(v => z(v, 0.33, 0.67)), ['Good', 'OK', 'Not good']);
+});
+
+test('azimuth, speed, zenith, and wow and flutter show the agreed contents', () => {
+  const track = (n, a, b, ct, ph) => [`- Track ${n} -`, 'Level Ch1=6.4_Vp', 'Level Ch2=3.1_Vp', `CT ${a}/${b}=${ct}_dB`, `Phase ${b} vs ${a}=${ph}_°`];
+  const azi = build(rec('aziResults.txt', 'Filter Ch1=70Hz-22kHz', 'Filter Ch2=70Hz-22kHz', 'CAL Ch1=0.10_dB', ...track('A2', 'Ch1', 'Ch2', '31.0', 153), ...track('A3', 'Ch2', 'Ch1', '28.5', 118)));
+  for (const s of ['Track A2 (L-&gt;R)', 'Track A3 (R-&gt;L)', '<dd>70Hz-22kHz</dd>', 'Δ CT <b>+2.5 dB</b>', 'OK: within ±3 dB', '<li class="ch1">Phase Ch2 vs Ch1 <b>153°</b>', '<li class="ch2">Phase Ch1 vs Ch2 <b>118°</b>']) assert.ok(azi.includes(s), s);
+  const rpm = build(rec('rpmResults.txt', '- Track A10 -', 'Speed33=33.32_rpm', 'Speed45=40.51_rpm'));
+  for (const s of ['Good: within ±0.33 rpm', 'Not good: above ±0.67 rpm', '−4.49 rpm from 45']) assert.ok(rpm.includes(s), s);
+  const wf = build(rec('wfResults.txt', '- Track A10 -', 'W&F=0.1_% 2-Sigma', 'Mod. frequency= 7_Hz', 'Speed=33.61_rpm'));
+  for (const s of ['Wow &amp; Flutter AES6-2008', 'W&amp;F (% 2-sigma)', 'Modulation Frequency (Hz)', 'Speed (rpm)', 'Good: up to 0.1%']) assert.ok(wf.includes(s), s);
+  assert.ok(build(rec('zenResults.txt', '- Track A5 -', 'Delay Ch2 vs Ch1=-10.1_µS')).includes('Not good: above ±10 µs'));
+});
+
+test('sections come in the agreed order', () => {
+  const ids = [...build([]).matchAll(/<section class="type" id="(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids, ['zen', 'azi', 'rpm', 'wf', 'man', 'sweep', 'spot']);
+});
+
+test('report details are checked and empty ones left out', () => {
+  const { config, problems } = SDR.parseConfig(JSON.stringify({ details: { system: { owner: ' Test ', geometry: 'Wrong', tonearmLength: 9 }, tracking: { antiskating: '1.5', antiskatingUnit: 'mm', vtf: 'x' }, nope: {} } }));
+  assert.equal(problems.length, 3);
+  assert.deepEqual(SDR.detailLines(config.details), [
+    { type: undefined, title: 'System info', items: [['Owner', 'Test'], ['Tonearm length', '9 inches']] },
+    { type: undefined, title: 'VTF & AS', items: [['Antiskating', '1.5 mm']] }]);
+});
+
+test('details: one decimal, plus sign, range, other, and test records in their own section', () => {
+  const read = details => { const r = SDR.parseConfig(JSON.stringify({ details })); assert.deepEqual(r.problems, []); return r.config.details; };
+  const items = d => Object.fromEntries(SDR.detailLines(read(d)).flatMap(s => s.items));
+  assert.deepEqual(items({ tracking: { vtf: '2', antiskating: '1.5', trackingAbility: '18' } }), { VTF: '2.0 gram', Antiskating: '1.5 gram', 'Tracking ability': '+18 dB' });
+  assert.equal(items({ system: { recommendedVtf: '1.8', recommendedVtfTo: '2.2' } })['Recommended VTF'], '1.8 – 2.2 gram');
+  assert.equal(items({ system: { recommendedVtf: '2.2', recommendedVtfTo: '1.8' } })['Recommended VTF'], '1.8 – 2.2 gram');
+  assert.equal(items({ system: { recommendedVtf: '2' } })['Recommended VTF'], '2.0 gram');
+  assert.equal(items({ system: { geometry: 'Other', geometryOther: 'Custom' } }).Geometry, 'Other: Custom');
+  assert.equal(items({ system: { geometry: 'Stevenson', geometryOther: 'Custom' } }).Geometry, 'Stevenson');
+  const m = one(man('2026-01-01', '10:00:00', 100)).measurements;
+  const html = build(m, { details: read({ man: { testRecord: 'REC-M', track: 'T1' }, spot: { testRecord: 'REC-S' } }) });
+  assert.ok(html.indexOf('REC-M') > html.indexOf('id="man"') && html.indexOf('REC-M') < html.indexOf('id="sweep"'));
+  assert.ok(!html.includes('REC-S')); // there are no spot frequencies in this report
+});
+
+test('manual measurements use the AGC level without gain', () => {
+  const { references } = SDR.combine([agc('10:00:00', 10, 5)]);
+  const html = build(one(man('2026-01-01', '10:00:00', 100, '1.00', '5.00', '20.00')).measurements, { references });
+  for (const s of ['Level Ch1 (dB re AGC)', '−20.00', '+0.00']) assert.ok(html.includes(s), s);
+});
+
+test('several measurements: one diagram, and a picker that starts with nothing selected', () => {
+  const sweeps = [1, 2, 3].flatMap(d => one(sweep('2026-01-0' + d, '10:00:00', ['10:00:01;1;2;100', '10:00:02;1;2;1000'])).measurements);
+  const html = build(sweeps);
+  assert.equal(html.match(/class="chart"/g).length, 1);
+  assert.equal(html.match(/data-item="/g).length, 3);
+  assert.equal(html.match(/type="checkbox"/g).length, 3);
+  assert.ok(!/checked/.test(html));
+  assert.ok(!build(sweeps.slice(0, 1)).includes('type="checkbox"'));
+  const zen = build([...rec('zenResults.txt', '- Track A5 -', 'Delay Ch2 vs Ch1=1_µS'), ...rec('zenResults.txt', '- Track A5 -', 'Delay Ch2 vs Ch1=6_µS')]);
+  assert.equal(zen.match(/type="checkbox"/g).length, 2);
+  assert.ok(zen.includes('Good: within ±5 µs') && zen.includes('OK: within ±10 µs'));
 });

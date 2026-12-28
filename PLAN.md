@@ -1,12 +1,12 @@
 # Measurement report app: next steps (saved for later)
 
-**Status:** version 1.1.0 is committed, with the settings cog, report file names and log grid lines.
+**Status:** version 1.2.0 has the new section order, diagrams with limits, AGC reference, spot frequencies, channel colors and the details form.
 
 ## Small decision
 Should the app use the newest settings file when a folder holds copies such as `report-config (1).json`? Today it reads only the exact name `report-config.json`.
 
-## New plots, as version 1.2.0
-Not chosen yet. My recommendation is 1, 2, 3 and 5.
+## More plots, for a later version
+Not chosen yet. Version 1.2.0 already covers most of 4 and 5 with its diagrams.
 1. **Channel separation** (supported): Ch1 minus Ch2 against frequency, turned on per manual session where only one channel is driven.
 2. **Channel balance** (supported): the same difference for sweeps, on a zoomed-in dB scale.
 3. **Tolerance band** (supported): shaded ±1 dB zone, adjustable, plus the range that stays inside it. In the example, Ch1 from 34 Hz and Ch2 from 38 Hz, both to 17.5 kHz.

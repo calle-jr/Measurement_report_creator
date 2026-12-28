@@ -5,7 +5,7 @@
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   SDR.esc = esc;
-  const isSetting = f => !f.track && /^(Input|Filter|CAL|Prefer+ed level|Boost level|Used Channel|Interval|Gate Time|Unit for|Loop time)\b/i.test(f.name);
+  const isSetting = f => !f.track && /^(Input|Filter|CAL|Prefer+ed level|Boost level|Used Channel|Interval|Gate Time|Unit for|Step table|Waveform)\b/i.test(f.name);
   const withUnit = (f, value) => (value + (f.unit ? (f.unit === '%' || f.unit === '°' ? '' : ' ') + f.unit : '') + (f.note ? ' (' + f.note + ')' : '')).trim();
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const when = m => m.date + ' ' + m.time;
@@ -19,6 +19,39 @@
       '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map((c, i) =>
         i === 0 ? `<th scope="row"${cls(i)}>${esc(c)}</th>` : `<td${cls(i)}>${esc(c)}</td>`).join('') + '</tr>').join('') +
       '</tbody></table></div>';
+  }
+  // items: [[label, text]]
+  const facts = items => '<dl>' + items.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('') + '</dl>';
+
+  // A scale with green, yellow and red zones. A value exactly on a limit gets the better color.
+  // o: { title, value, text, unit, green, yellow, oneSided, note }
+  SDR.zone = (value, green, yellow) => Math.abs(value) <= green + 1e-9 ? 'Good' : Math.abs(value) <= yellow + 1e-9 ? 'OK' : 'Not good';
+  function gauge(o) {
+    const zone = SDR.zone(o.value, o.green, o.yellow), W = 460, L = 24, end = o.yellow * 1.8, start = o.oneSided ? 0 : -end;
+    const x = v => L + (v - start) / (end - start) * (W - 2 * L), r = n => +n.toFixed(1);
+    const band = (a, b, color) => `<rect x="${r(x(a))}" y="34" width="${r(x(b) - x(a))}" height="22" fill="${color}"/>`;
+    const G = '#0aac23', Y = '#fbb315', R = '#dc3c3d';
+    const bands = o.oneSided ? band(0, o.green, G) + band(o.green, o.yellow, Y) + band(o.yellow, end, R)
+      : band(-end, -o.yellow, R) + band(-o.yellow, -o.green, Y) + band(-o.green, o.green, G) + band(o.green, o.yellow, Y) + band(o.yellow, end, R);
+    const ticks = o.oneSided ? [0, o.green, o.yellow] : [-o.yellow, -o.green, 0, o.green, o.yellow];
+    const label = v => String(v).replace('-', '−'), limit = v => (o.oneSided ? '' : '±') + v + (/^[%°]/.test(o.unit) ? '' : ' ') + o.unit;
+    const off = o.value > end ? 1 : o.value < start ? -1 : 0, px = r(x(Math.max(start, Math.min(end, o.value))));
+    // Beyond the scale the marker becomes an arrow at the edge.
+    const marker = off ? `<path d="M${px + off * 2} 45l${-off * 12} -11v22z"/>` : `<path d="M${px} 34l-7 -11h14z"/><rect x="${px - 1}" y="34" width="2" height="22"/>`;
+    const verdict = zone + ': ' + (zone === 'Not good' ? 'above ' + limit(o.yellow) : (o.oneSided ? 'up to ' : 'within ') + limit(zone === 'Good' ? o.green : o.yellow));
+    return `<figure class="gauge"><figcaption>${esc(o.title)} <b>${esc(o.text)}</b></figcaption>` +
+      `<svg viewBox="0 16 ${W} 60" role="img" aria-label="${esc(o.title + ' ' + o.text + '. ' + verdict)}">${bands}<g class="mark">${marker}</g><g class="ticks">` +
+      ticks.map(v => `<text x="${r(x(v))}" y="71">${label(v)}</text>`).join('') + `</g></svg><p class="note">${esc(verdict)}${o.note ? '. ' + esc(o.note) : ''}</p></figure>`;
+  }
+  // Measured angles on a circle from 0 to 360 degrees.
+  function dial(items) {
+    const at = (deg, r) => { const a = deg * Math.PI / 180; return [80 + r * Math.sin(a), 80 - r * Math.cos(a)].map(n => +n.toFixed(1)); };
+    const ticks = [0, 45, 90, 135, 180, 225, 270, 315].map(d => `<path d="M${at(d, 50)}L${at(d, d % 90 ? 53 : 56)}"/>`).join('');
+    const labels = [[0, 80, 15], [90, 150, 84], [180, 80, 153], [270, 10, 84]].map(([d, x, y]) => `<text x="${x}" y="${y}">${d}°</text>`).join('');
+    const hands = items.map(i => { const [x, y] = at(i.degrees, 50); return `<g class="ch${i.channel}"><path d="M80 80L${x} ${y}"/><circle cx="${x}" cy="${y}" r="4.5"/></g>`; }).join('');
+    return `<figure class="dial"><svg viewBox="-8 0 176 160" role="img" aria-label="${esc(items.map(i => i.title + ' ' + i.text).join(', '))}">` +
+      `<circle class="ring" cx="80" cy="80" r="50"/><g class="ring">${ticks}</g><g class="ticks">${labels}</g>${hands}</svg>` +
+      `<ul>${items.map(i => `<li class="ch${i.channel}">${esc(i.title)} <b>${esc(i.text)}</b><span>${esc(i.track)}</span></li>`).join('')}</ul></figure>`;
   }
   const details = (title, body, open) => `<details${open ? ' open' : ''}><summary>${esc(title)}</summary>${body}</details>`;
 
@@ -40,7 +73,7 @@
     function settingsLine(m) {
       const by = n => { const f = SDR.field(m, n); return f ? show(m, f) : ''; };
       const pair = n => { const a = by(n + ' Ch1'), b = by(n + ' Ch2'); return a === b ? a : [a && 'Ch1 ' + a, b && 'Ch2 ' + b].filter(Boolean).join(', '); };
-      const parts = [[display.name(m.type, 'Input'), by('Input')], ['Filter', by('Filter') || pair('Filter')], ['Gain', m.type === 'sweep' ? pair('Gain') : '']];
+      const parts = [[display.name(m.type, 'Input'), by('Input')], ['Filter', by('Filter') || pair('Filter')], ['Gain', m.sweep ? pair('Gain') : '']];
       return parts.filter(p => p[1]).map(p => `${p[0]} <b>${esc(p[1])}</b>`).join(' · ');
     }
     function rawBlock(ms) {
@@ -57,119 +90,149 @@
       charts.push(spec);
       return `<div class="chart" data-chart="${charts.length - 1}"></div>`;
     };
-    const curveData = (type, name, points, line = true) => ({
+    const curveData = (type, name, points, line = true, reference = null) => ({
       name, line, f: points.map(p => p.f), unit: (points.find(p => p.unit) || { unit: '' }).unit,
       ft: points.map(p => (display.number(type, 'Frequency', p.ft) + ' ' + p.fu).trim()),
-      ch: [1, 2].map(c => ({ text: points.map(p => display.number(type, 'Level Ch' + c, p['t' + c])), raw: SDR.curve(points, c, 'raw'), db: SDR.curve(points, c, 'db'), rel: SDR.curve(points, c, 'rel') }))
+      ch: [1, 2].map(c => ({ text: points.map(p => display.number(type, 'Level Ch' + c, p['t' + c])), raw: SDR.curve(points, c, 'raw'), agc: SDR.curve(points, c, 'agc', reference), rel: SDR.curve(points, c, 'rel') }))
     });
+    const referenceNote = ref => `<p class="note">${ref ? `0 dB is the AGC level: Ch1 ${esc(ref.text[0])} ${esc(ref.unit)}, Ch2 ${esc(ref.text[1])} ${esc(ref.unit)}, measured ${esc(ref.stamp.replace('T', ' '))}.`
+      : 'No AGC reference level was found for this measurement, so dB relative to the AGC level cannot be shown.'}</p>`;
+    // Extra table columns with the level relative to the AGC level.
+    const agcHeads = (type, ref) => ref ? [1, 2].map(c => display.name(type, 'Level Ch' + c) + ' (dB re AGC)') : [];
+    const agcCells = (type, ref, v) => ref ? v.map((x, i) => x > 0 ? display.signed(type, 'Plot level', 20 * Math.log10(x / ref.v[i])) : '') : [];
     const plotText = type => ({ level: display.name(type, 'Plot level'), decimals: display.decimals(type, 'Plot level'), channels: [1, 2].map(c => channelName(type, c)) });
-    const compare = (type, curves, mode, what) => curves.length < 2 ? '' :
-      `<section class="card"><h3>Compare ${what}</h3>` + chart({ kind: 'compare', mode, curves, text: plotText(type) }) + '</section>';
+    const MODES = ['agc', 'rel', 'raw']; // the first one that has data is shown
+    // One diagram for all measurements of a type. Curves carry the number of the item they belong to.
+    const diagram = (type, curves) => new Set(curves.flatMap(c => c.f)).size < 2 ? ''
+      : '<section class="card">' + chart({ modes: MODES, curves, text: plotText(type) }) + '</section>';
+    // Everything is shown until something is selected; then only the selected items are.
+    const picker = names => names.length < 2 ? '' : '<fieldset class="picks" hidden><legend>Select to show only</legend>' +
+      names.map((n, i) => `<label><input type="checkbox" autocomplete="off" value="${i}"> ${esc(n)}</label>`).join('') + '<button type="button" disabled>Show all</button></fieldset>';
+    const item = (i, title, body) => `<section class="card" data-item="${i}"><h3>${esc(title)}</h3>${body}</section>`;
+    // Below a diagram: one line per measurement, which opens to show the values. The key shows the colors used in the diagram.
+    const row = (i, title, summary, body, key) => `<details class="row" data-item="${i}"><summary>${key ? `<span class="key" data-key="${i}"></span>` : ''}<b>${esc(title)}</b> <span class="meta">${summary}</span></summary><div>${body}</div></details>`;
+    const list = rows => `<section class="card list">${rows.join('')}</section>`;
 
-    function sweepSection(ms) {
+    function sweepSection(ms, type) {
       const curves = [];
-      const cards = ms.map(m => {
-        const pts = SDR.sweepPoints(m);
-        let body = '<p class="note">This sweep has no readable points.</p>';
+      const cards = ms.map((m, i) => {
+        const pts = SDR.sweepPoints(m), ref = SDR.reference(opts.references, m);
+        let body = '<p class="note">This sweep has no readable points.</p>', summary = settingsLine(m);
         if (pts.length) {
-          const c = curveData('sweep', when(m), pts);
-          curves.push(c);
-          const u = SDR.levelUnit(m), g = n => (SDR.field(m, n) || { num: null }).num;
-          body = `<p class="meta">${settingsLine(m)} · ${plural(pts.length, 'point')}, ${hzText(pts[0].f)} to ${hzText(pts[pts.length - 1].f)}</p>` +
-            chart({ kind: 'curve', mode: 'rel', curve: c, text: plotText('sweep') }) +
-            details('Sweep data', table(['Time', `${display.name('sweep', 'Frequency')} (${SDR.sweepFrequencyUnit(m)})`, ...[1, 2].map(c => display.name('sweep', 'Level Ch' + c) + (u ? ` (${u})` : '')), differenceHead('sweep')],
-              m.sweep.rows.map(r => [r.time, display.number('sweep', 'Frequency', r.text.freq), display.number('sweep', 'Level Ch1', r.text.ch1), display.number('sweep', 'Level Ch2', r.text.ch2),
-                difference(m, r.ch1, r.ch2, g('Gain Ch1'), g('Gain Ch2'))]), { num: [1, 2, 3, 4] }));
+          const c = curveData(type, when(m), pts, true, ref);
+          curves.push(Object.assign(c, { item: i }));
+          const u = SDR.levelUnit(m), g = n => (SDR.field(m, n) || { num: null }).num, inU = u ? ` (${u})` : '';
+          const level = ch => display.name(type, 'Level Ch' + ch);
+          const head = ['Time', `${display.name(type, 'Frequency')} (${SDR.sweepFrequencyUnit(m)})`, level(1) + inU, level(2) + inU,
+            ...agcHeads(type, ref), differenceHead(type)];
+          summary += ` · ${plural(pts.length, 'point')}, ${hzText(pts[0].f)} to ${hzText(pts[pts.length - 1].f)}`;
+          body = referenceNote(ref) + table(head, m.sweep.rows.map(r => [r.time, display.number(type, 'Frequency', r.text.freq), display.number(type, 'Level Ch1', r.text.ch1), display.number(type, 'Level Ch2', r.text.ch2),
+              ...agcCells(type, ref, [r.ch1, r.ch2]), difference(m, r.ch1, r.ch2, g('Gain Ch1'), g('Gain Ch2'))]), { num: head.map((_, i) => i).slice(1) });
         }
-        return `<section class="card"><h3>${esc(when(m))}</h3>${body}${rawBlock([m])}</section>`;
+        return row(i, when(m), summary, body + rawBlock([m]), pts.length);
       });
-      return compare('sweep', curves, 'rel', 'sweeps') + cards.join('');
+      return picker(ms.map(when)) + diagram(type, curves) + list(cards);
     }
 
     function manualSection(ms) {
       const curves = [];
-      const cards = SDR.sessions(ms).map(s => {
-        const first = s[0], last = s[s.length - 1], pts = SDR.manualPoints(s);
+      const sessions = SDR.sessions(ms);
+      const cards = sessions.map((s, i) => {
+        const first = s[0], last = s[s.length - 1], pts = SDR.manualPoints(s), ref = SDR.reference(opts.references, first);
         const title = when(first) + (s.length > 1 ? ' to ' + (last.date === first.date ? last.time : when(last)) : '');
-        let plot = '';
-        if (SDR.isCurve(pts)) {
-          const c = curveData('man', when(first), pts, SDR.isStepped(s));
-          curves.push(c);
-          plot = chart({ kind: 'curve', mode: 'db', curve: c, text: plotText('man') }) +
-            (c.line ? '' : '<p class="note">Shown as points without a line, because the readings were not taken in steady frequency order.</p>');
-        }
+        const line = SDR.isCurve(pts) && SDR.isStepped(s);
+        if (pts.length) curves.push(Object.assign(curveData('man', when(first), pts, line, ref), { item: i }));
         const names = uniq(s.flatMap(m => m.fields.filter(f => !isSetting(f)).map(f => f.name)));
         names.sort((a, b) => (/^Frequency$/i.test(b) - /^Frequency$/i.test(a)) || (/^Level/i.test(b) - /^Level/i.test(a)));
-        const num = names.map((_, i) => i + 1).concat(names.length + 1);
+        const num = names.concat(agcHeads('man', ref), '').map((_, i) => i + 1);
         const val = (m, n) => { const f = SDR.field(m, n); return f ? f.num : null; };
-        const data = table(['Time', ...names.map(n => display.name('man', n)), differenceHead('man')], s.map(m => [m.time,
+        const data = table(['Time', ...names.map(n => display.name('man', n)), ...agcHeads('man', ref), differenceHead('man')], s.map(m => [m.time,
           ...names.map(n => { const f = SDR.field(m, n); return f ? show(m, f) : ''; }),
-          difference(m, val(m, 'Level Ch1'), val(m, 'Level Ch2'), val(m, 'Gain Ch1'), val(m, 'Gain Ch2'))]), { num });
-        return `<section class="card"><h3>${esc(title)}</h3><p class="meta">${settingsLine(first)} · ${plural(s.length, 'reading')}</p>` +
-          plot + (plot ? details('Readings', data) : data) + rawBlock(s) + '</section>';
+          ...agcCells('man', ref, [val(m, 'Level Ch1'), val(m, 'Level Ch2')]), difference(m, val(m, 'Level Ch1'), val(m, 'Level Ch2'), val(m, 'Gain Ch1'), val(m, 'Gain Ch2'))]), { num });
+        return row(i, title, `${settingsLine(first)} · ${plural(s.length, 'reading')}`, referenceNote(ref) + data + rawBlock(s), pts.length);
       });
-      return `<p class="note">Readings no more than ${SDR.SESSION_GAP_SECONDS / 60} minutes apart, with the same input and filters, are shown as one session.</p>` +
-        compare('man', curves, 'db', 'sessions') + cards.join('');
+      return `<p class="note">Readings no more than ${SDR.SESSION_GAP_SECONDS / 60} minutes apart, with the same input and filters, are shown as one session. ` +
+        'Sessions are shown as points without a line if they have fewer than three frequencies or were not taken in steady frequency order.</p>' +
+        picker(sessions.map(s => when(s[0]))) + diagram('man', curves) + list(cards);
     }
 
-    const TREND = { azi: /^(CT|Phase|. ?Level)/i, zen: /^Delay/i, rpm: /^Speed/i, wf: /^(W&F|Mod|Speed)/i };
-    function trends(ms, type) {
-      if (!TREND[type] || ms.length < 2) return '';
-      const groups = new Map();
-      for (const m of ms) for (const f of m.fields) {
-        if (f.num === null || isSetting(f) || !TREND[type].test(f.name)) continue;
-        const key = f.name + '|' + f.unit;
-        if (!groups.has(key)) groups.set(key, { name: f.name, unit: f.unit, series: new Map() });
-        const g = groups.get(key).series, t = f.track || 'No track';
-        if (!g.has(t)) g.set(t, { name: t, x: [], y: [], text: [] });
-        g.get(t).x.push(m.date + ' ' + m.time);
-        g.get(t).y.push(f.num);
-        g.get(t).text.push(show(m, f));
+    // Zenith, azimuth, speed, and wow and flutter: settings, one row per track, then the diagrams.
+    // Each column lists the names the box may use for it. "bare" puts the unit in the heading.
+    const LAYOUT = {
+      zen: { settings: ['Input', 'Prefered level', 'Filter', 'Boost level'],
+        columns: [['Level Ch1'], ['Level Ch2'], ['Gain Ch1'], ['Gain Ch2'], ['Delay Ch2 vs Ch1', 'Delay Ch1 vs Ch2']] },
+      azi: { settings: ['Input', 'Prefered level', 'Filter', 'Boost level', 'CAL Ch1', 'CAL Ch2'],
+        columns: [['Level Ch1'], ['Level Ch2'], ['Δ Level'], ['Gain Ch1'], ['Gain Ch2'], ['Δ Gain'], ['CT Ch1/Ch2', 'CT Ch2/Ch1'], ['Phase Ch2 vs Ch1', 'Phase Ch1 vs Ch2']] },
+      rpm: { settings: ['Input', 'Prefered level', 'Filter', 'Used Channel'],
+        columns: [['Loop time'], ['Level'], ['Gain'], ['Speed33'], ['Speed45']] },
+      wf: { settings: ['Input', 'Prefered level', 'Filter', 'Used Channel'],
+        columns: [['Level'], ['Gain'], ['W&F'], ['Mod. frequency'], ['Speed']], bare: ['W&F', 'Mod. frequency', 'Speed'] }
+    };
+    const inTrack = (m, t, names) => m.fields.find(f => f.track === t && names.includes(f.name));
+    function trackLabel(m, t) { // which channel plays is known from the crosstalk line
+      const ct = m.type === 'azi' && m.fields.find(f => f.track === t && /^CT /.test(f.name));
+      return (t || 'No track') + (ct ? (ct.name === 'CT Ch1/Ch2' ? ' (L->R)' : ' (R->L)') : '');
+    }
+    function gauges(m, tracks) {
+      const out = [], each = (names, fn) => tracks.forEach(t => { const f = inTrack(m, t, names); if (f && f.num !== null) out.push(gauge(fn(f))); });
+      const nice = f => display.name(m.type, f.name);
+      if (m.type === 'zen') each(LAYOUT.zen.columns[4], f => ({ title: nice(f), value: f.num, text: show(m, f), unit: 'µs', green: 5, yellow: 10 }));
+      if (m.type === 'wf') each(['W&F'], f => ({ title: nice(f), value: f.num, text: show(m, f), unit: '%', green: 0.1, yellow: 0.2, oneSided: true }));
+      if (m.type === 'rpm') {
+        for (const [name, nominal, text] of [['Speed33', 100 / 3, '33⅓'], ['Speed45', 45, '45']]) {
+          each([name], f => ({ title: nice(f), value: f.num - nominal, text: show(m, f), unit: 'rpm', green: 0.33, yellow: 0.67, note: `${SDR.signed(f.num - nominal, 2)} rpm from ${text}` }));
+        }
       }
-      const all = [...groups.values()].filter(g => new Set([...g.series.values()].flatMap(s => s.x)).size > 1);
-      if (!all.length) return '';
-      const tracks = uniq(all.flatMap(g => [...g.series.keys()]));
-      const shown = tracks.slice(0, 8); // one fixed color per track; no more than eight can be told apart
-      return '<section class="card"><h3>Over time</h3>' +
-        (tracks.length > 8 ? `<p class="note">Tracks shown: ${esc(shown.join(', '))}. The tables include every track.</p>` : '') +
-        '<div class="grid">' + all.map(g => `<figure><figcaption>${esc(display.name(type, g.name) + (g.unit ? ' (' + g.unit + ')' : ''))}</figcaption>` +
-          chart({ kind: 'trend', name: g.name, unit: g.unit, series: [...g.series.values()].filter(s => shown.includes(s.name)).map(s => Object.assign({ color: shown.indexOf(s.name) }, s)) }) +
-          '</figure>').join('') + '</div></section>';
+      if (m.type === 'azi') {
+        const pair = (a, b) => { const find = n => m.fields.find(f => f.track && f.name === n && f.num !== null), x = find(a), y = find(b); return x && y ? [x, y] : null; };
+        const from = p => `${p[0].track} ${show(m, p[0])}, ${p[1].track} ${show(m, p[1])}`;
+        const ct = pair('CT Ch1/Ch2', 'CT Ch2/Ch1');
+        if (ct) { const v = ct[0].num - ct[1].num; out.push(gauge({ title: display.name('azi', 'Δ CT'), value: v, text: display.signed('azi', 'Δ CT', v) + ' dB', unit: 'dB', green: 2, yellow: 3, note: from(ct) })); }
+        // The phase is shown as measured, in the color of the channel that plays the track.
+        const phases = m.fields.filter(f => f.track && f.num !== null && /^Phase Ch[12] vs Ch[12]$/.test(f.name)).map(f => ({
+          degrees: f.num, text: show(m, f), track: trackLabel(m, f.track), channel: / vs Ch1$/.test(f.name) ? 1 : 2,
+          title: nice(f) === 'Phase' ? f.name : nice(f)
+        }));
+        if (phases.length) out.push(dial(phases));
+      }
+      return out.length ? '<div class="grid">' + out.join('') + '</div>' : '<p class="note">No diagram, because the values it needs are missing.</p>';
     }
-
-    // Azimuth and unknown types: one card per measurement, tracks side by side.
-    function trackCards(ms) {
-      return ms.map(m => {
-        const results = m.fields.filter(f => !isSetting(f));
-        const tracks = uniq(results.map(f => f.track)), names = uniq(results.map(f => f.name));
-        const cell = (n, t) => results.filter(f => f.name === n && f.track === t).map(f => show(m, f)).join(', ');
-        return `<section class="card"><h3>${esc(when(m))}</h3><p class="meta">${settingsLine(m)}</p>` +
-          (names.length ? table(['Result', ...tracks.map(t => t || 'Value')], names.map(n => [display.name(m.type, n), ...tracks.map(t => cell(n, t))]), { num: tracks.map((_, i) => i + 1) })
-            : '<p class="note">No values were recorded.</p>') + rawBlock([m]) + '</section>';
+    function trackSection(ms) {
+      return picker(ms.map(when)) + ms.map((m, i) => {
+        const spec = LAYOUT[m.type], tracks = uniq(m.fields.map(f => f.track).filter(Boolean));
+        const setting = n => {
+          if (n === 'Filter' && !SDR.field(m, n)) { // older files have one line per channel
+            const [a, b] = [1, 2].map(c => SDR.field(m, 'Filter Ch' + c)).map(f => f ? show(m, f) : '');
+            return a === b ? a : `Ch1 ${a || '–'}, Ch2 ${b || '–'}`;
+          }
+          const f = SDR.field(m, n);
+          return f ? show(m, f) : '';
+        };
+        const cols = spec.columns.map(names => {
+          const f = m.fields.find(x => x.track && names.includes(x.name)), bare = f && (spec.bare || []).includes(f.name);
+          return { names, bare, head: display.name(m.type, f ? f.name : names[0]) + (bare ? ` (${[f.unit, f.note.replace('Sigma', 'sigma')].filter(Boolean).join(' ')})` : '') };
+        });
+        return item(i, when(m),
+          facts([['Date', m.date], ['Time', m.time], ...spec.settings.map(n => [display.name(m.type, n), setting(n)]).filter(i => i[1])]) +
+          (tracks.length ? table(['Track', ...cols.map(c => c.head)], tracks.map(t => [trackLabel(m, t), ...cols.map(c => {
+            const f = inTrack(m, t, c.names);
+            return !f ? '–' : c.bare && f.num !== null ? display.number(m.type, f.name, f.value) : show(m, f);
+          })]), { num: cols.map((_, i) => i + 1) }) : '<p class="note">No values were recorded.</p>') +
+          gauges(m, tracks) + rawBlock([m]));
       }).join('');
     }
-    // Zenith, speed, wow and flutter: one row per measurement and track.
-    function rowTable(ms) {
-      const results = m => m.fields.filter(f => !isSetting(f));
-      const names = uniq(ms.flatMap(m => results(m).map(f => f.name)));
-      names.sort((a, b) => /^(Gain|Level)/i.test(a) - /^(Gain|Level)/i.test(b));
-      const rows = ms.flatMap(m => {
-        const tracks = uniq(results(m).map(f => f.track));
-        return (tracks.length ? tracks : ['']).map(t => [when(m), t, ...names.map(n => results(m).filter(f => f.name === n && f.track === t).map(f => show(m, f)).join(', '))]);
-      });
-      return '<section class="card">' + table(['Date and time', 'Track', ...names.map(n => display.name(ms[0].type, n))], rows, { num: names.map((_, i) => i + 2) }) + rawBlock(ms) + '</section>';
-    }
 
+    const lines = SDR.detailLines(opts.details), info = lines.filter(s => !s.type);
+    const used = type => lines.filter(s => s.type === type).map(s => facts(s.items)).join(''); // test record and track
     const by = id => opts.measurements.filter(m => m.type === id);
     const types = SDR.TYPES.filter(t => opts.types.includes(t.id));
     const sections = types.map(t => {
       const ms = by(t.id);
       const body = !ms.length ? '<p class="note">No measurements in this period.</p>'
-        : t.id === 'sweep' ? sweepSection(ms)
+        : t.id === 'sweep' || t.id === 'spot' ? sweepSection(ms, t.id)
         : t.id === 'man' ? manualSection(ms)
-        : t.id === 'azi' || t.id === 'other' ? trends(ms, t.id) + trackCards(ms)
-        : trends(ms, t.id) + rowTable(ms);
-      return `<section class="type" id="${t.id}"><h2>${esc(display.type(t.id))} <span class="count">${ms.length}</span></h2>${body}</section>`;
+        : trackSection(ms);
+      return `<section class="type" id="${t.id}"><h2>${esc(display.type(t.id))} <span class="count">${ms.length}</span></h2>${ms.length ? used(t.id) : ''}${body}</section>`;
     }).join('');
 
     const ms = opts.measurements, r = opts.range;
@@ -198,9 +261,10 @@
 <p class="meta">${plural(ms.length, 'measurement')} · Created ${esc(opts.created)}</p>
 <nav aria-label="Measurement types">${types.map(t => `<a href="#${t.id}">${esc(display.type(t.id))} <span class="count">${by(t.id).length}</span></a>`).join('')}</nav>
 </header>
+${info.length ? `<section class="info">${info.map(s => `<section class="card"><h3>${esc(s.title)}</h3>${facts(s.items)}</section>`).join('')}</section>` : ''}
 ${sections}
 ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h2><p class="note">These cover all the files that were read, not only the selected period.</p>${issues}</section>` : ''}
-<footer><p><b>How dB values are calculated.</b> Recorded levels include the channel gain. The dB plots and “${esc(display.name('', 'Ch1 vs Ch2'))}” subtract each channel's recorded gain, so readings taken at different gains can be compared. CAL values are listed but not applied again. “Recorded” shows levels exactly as the box wrote them.</p></footer>
+<footer><p><b>How dB values are calculated.</b> In “dB relative to AGC level”, 0 dB is the level in the AGC measurement closest in time, per channel, using the levels as recorded: 20 × log10(level / AGC level). “dB relative to 1 kHz” has the recorded gain removed. “${esc(display.name('', 'Ch1 vs Ch2'))}” also has the gain removed, so channels at different gains can be compared. CAL values are listed but not applied again. “Recorded” shows levels exactly as the box wrote them.</p></footer>
 </main>
 <noscript><p>Plots need JavaScript. The tables work without it.</p></noscript>
 <script type="application/json" id="charts">${json}<\/script>

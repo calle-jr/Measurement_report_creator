@@ -19,7 +19,7 @@ put('{{version}}', JSON.parse(read('package.json')).version);
 put('{{licences}}', ('Plotly.js 4.4.0 (basic bundle)\n\n' + read('vendor/plotly-LICENSE.txt')).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
 script('/*{{report.css}}*/', 'src/report.css');
 script('/*{{report-runtime.js}}*/', 'src/report-runtime.js');
-for (const f of ['parser.js', 'model.js', 'config.js', 'report.js', 'settings.js', 'app.js']) script(`/*{{${f}}}*/`, 'src/' + f);
+for (const f of ['parser.js', 'model.js', 'config.js', 'report.js', 'settings.js', 'details.js', 'app.js']) script(`/*{{${f}}}*/`, 'src/' + f);
 script('/*{{plotly}}*/', 'vendor/plotly-basic.min.js');
 
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });

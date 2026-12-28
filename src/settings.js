@@ -76,13 +76,17 @@
       on.save(tidy());
       $('settingsNote').textContent = 'Saved. Move report-config.json from your downloads to your results folder.';
     };
-    $('configReset').onclick = () => { draft = SDR.emptyConfig(); $('settingsNote').textContent = 'Reset. Choose Done to use the defaults.'; render(); };
+    $('configReset').onclick = () => { draft = Object.assign(SDR.emptyConfig(), { details: draft.details }); $('settingsNote').textContent = 'Reset. Choose Done to use the defaults.'; render(); };
     $('configLoad').onclick = () => { $('configFile').value = ''; $('configFile').click(); };
     $('configFile').onchange = async () => {
       const file = $('configFile').files[0];
       if (!file) return;
       const r = await on.read(file);
-      if (r.config) { draft = r.config; render(); }
+      if (r.config) {
+        if (!Object.keys(r.config.details).length) r.config.details = draft.details;
+        draft = r.config;
+        render();
+      }
       $('settingsNote').textContent = [r.config ? `Loaded ${file.name}. Choose Done to use it.` : '', ...r.problems].filter(Boolean).join(' ');
     };
 

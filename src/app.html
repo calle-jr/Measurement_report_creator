@@ -33,14 +33,20 @@
 <form id="options" class="card" hidden>
 <h2>Period and contents</h2>
 <div class="row fields">
-<fieldset><legend>From</legend><input type="date" id="fromDate" aria-label="From date"> <input type="time" id="fromTime" aria-label="From time, optional"></fieldset>
-<fieldset><legend>To</legend><input type="date" id="toDate" aria-label="To date"> <input type="time" id="toTime" aria-label="To time, optional"></fieldset>
+<fieldset><legend>From</legend><select id="fromDate" aria-label="From date"></select> <input type="time" id="fromTime" aria-label="From time, optional"></fieldset>
+<fieldset><legend>To</legend><select id="toDate" aria-label="To date"></select> <input type="time" id="toTime" aria-label="To time, optional"></fieldset>
 <button type="button" id="allDates">Use all dates</button>
 </div>
-<p class="muted small">Both dates are included. Time is optional.</p>
+<p class="muted small">The lists show the dates that are in your files. Both dates are included. Time is optional.</p>
 <table id="types"><thead><tr><th>Measurement type</th><th class="n">In period</th><th class="n">Total</th><th>First</th><th>Last</th></tr></thead><tbody></tbody></table>
 <label class="title">Report title <input type="text" id="title" placeholder="Measurement report" maxlength="120" aria-describedby="fileName"></label>
 <p class="muted small" id="fileName"></p>
+<details id="detailsForm" open>
+<summary>Report details (optional)</summary>
+<p class="muted small">Shown at the top of the report. The test record and track for manual measurements, sweeps and spot frequencies are shown in those sections. Empty fields are left out.</p>
+<div id="detailFields"></div>
+<div class="row"><button type="button" id="saveDetails">Save details</button> <span class="muted small" id="detailsNote" role="status">Saves a settings file with these details, so you don't have to fill them in next time. Put it in your results folder as <b>report-config.json</b>.</span></div>
+</details>
 <div class="row">
 <button type="submit" id="create" class="primary">Create report</button>
 <span id="match" role="status"></span>
@@ -73,7 +79,7 @@
 <table id="valueNames"><thead><tr><th>Value in file</th><th>Display name</th><th>Decimals</th><th>Example</th></tr></thead><tbody></tbody></table>
 <p id="noValues" class="muted small">Choose measurement files first to see their values here.</p>
 </div>
-<p class="muted small">Decimals only round. Digits the box did not record are never added. To use these settings every time, save the settings file and put it in your results folder as <b>report-config.json</b>.</p>
+<p class="muted small">Decimals only round. Digits the box did not record are never added. To use these settings every time, save the settings file and put it in your results folder as <b>report-config.json</b>. Report details are saved in the same file.</p>
 <div class="row end">
 <button type="button" id="configSave">Save settings file</button>
 <button type="button" id="settingsCancel">Cancel</button>
@@ -93,6 +99,7 @@
 <script>/*{{config.js}}*/</script>
 <script>/*{{report.js}}*/</script>
 <script>/*{{settings.js}}*/</script>
+<script>/*{{details.js}}*/</script>
 <script>/*{{app.js}}*/</script>
 </body>
 </html>

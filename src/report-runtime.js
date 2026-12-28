@@ -4,8 +4,9 @@
   const charts = JSON.parse(document.getElementById('charts').textContent);
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
   let printing = false;
-  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#d4d4d4', minor: '#ececec', series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'] };
-  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#424242', minor: '#2a2a2a', series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'] };
+  // One color pair per measurement: Ch1 is always cool and Ch2 always warm, starting with green and red.
+  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#d4d4d4', minor: '#ececec', ch: [['#008a17', '#1565d8', '#0097a7', '#7a3fd0', '#1f3a6e'], ['#dc2f30', '#e07000', '#d6249f', '#8a4b20', '#a68a00']] };
+  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#424242', minor: '#2a2a2a', ch: [['#35c04d', '#4c9bff', '#30c8c8', '#a98bff', '#b8c7e0'], ['#ee5a5b', '#ff9f45', '#f06bc4', '#c98f62', '#dcc63a']] };
   const theme = () => dark.matches && !printing ? DARK : LIGHT;
   const config = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['select2d', 'lasso2d', 'autoScale2d'] };
   // Plotly reads simple HTML in names, and track names come from the files.
@@ -27,22 +28,21 @@
       font: { family: 'system-ui, -apple-system, "Segoe UI", sans-serif', size: 12, color: t.ink },
       margin: { l: 60, r: 16, t: 36, b: 48 }, showlegend: extra.legend, hovermode: 'closest',
       hoverlabel: { bgcolor: t.surface, bordercolor: t.muted, font: { color: t.ink } },
-      legend: { orientation: 'h', x: 0, y: 1.02, yanchor: 'bottom', font: { color: t.ink } },
+      legend: { orientation: 'h', x: 0, yref: 'container', y: 0, yanchor: 'bottom', font: { color: t.ink } },
       xaxis: Object.assign({}, axis, extra.x), yaxis: Object.assign({}, axis, extra.y)
     };
   }
   const freqAxis = t => ({ type: 'log', minor: { tickmode: 'array', tickvals: MINOR, showgrid: true, gridcolor: t.minor }, tickmode: 'array', tickvals: TICKS, ticktext: LABELS, title: { text: 'Frequency (Hz)' } });
-  const isDb = u => /^dB/i.test(u || '');
-  const modeText = (level, mode, unit) => level + (mode === 'rel' ? ' (dB, 0 dB at 1 kHz)'
-    : mode === 'db' ? (isDb(unit) ? ', gain removed (dB)' : ', gain removed (dB re 1 ' + (unit || 'unit') + ')')
+  const modeText = (level, mode, unit) => level + (mode === 'agc' ? ' (dB, 0 dB at AGC level)'
+    : mode === 'rel' ? ' (dB, 0 dB at 1 kHz)'
     : ', recorded' + (unit ? ' (' + unit + ')' : ''));
 
-  function trace(curve, ch, mode, color, name, decimals, dash) {
+  function trace(curve, ch, mode, color, name, decimals, dash, markers) {
     const c = curve.ch[ch - 1], y = c[mode];
     if (!y || y.every(v => v === null)) return null;
     return {
-      type: 'scatter', mode: curve.line ? 'lines+markers' : 'markers', name: plain(name), x: curve.f, y, connectgaps: false,
-      line: { color, width: 2, dash: dash || 'solid' }, marker: { color, size: curve.line && curve.f.length > 40 ? 4 : 7, symbol: dash === 'dash' && !curve.line ? 'circle-open' : 'circle' },
+      type: 'scatter', mode: !curve.line ? 'markers' : markers ? 'lines+markers' : 'lines', name: plain(name), x: curve.f, y, connectgaps: false,
+      line: { color, width: 2, dash }, marker: { color, size: curve.line && curve.f.length > 30 ? 4 : 6 },
       customdata: curve.f.map((_, i) => [plain(curve.ft[i]), plain(c.text[i] + (curve.unit ? ' ' + curve.unit : ''))]),
       hovertemplate: '%{customdata[0]}<br>' + (mode === 'raw' ? '' : '%{y:.' + decimals + 'f} dB<br>') + 'Recorded %{customdata[1]}' + '<extra>' + plain(name) + '</extra>'
     };
@@ -54,96 +54,106 @@
     return e;
   }
 
-  function setup(box) {
-    const spec = charts[+box.dataset.chart];
+  // The first five measurements are solid lines in different colors. After that the colors repeat with the next line style.
+  const DASHES = ['solid', 'dash', 'dot', 'dashdot'];
+  const style = (t, item) => ({ colors: t.ch.map(c => c[item % c.length]), dash: DASHES[Math.floor(item / 5) % DASHES.length] });
+  const LEGEND_LIMIT = 20;
+
+  // "shown" tells which items are visible; "toggle" selects or deselects one.
+  function setup(box, shown, toggle) {
+    const spec = charts[+box.dataset.chart], curves = spec.curves;
     const plot = el('div', { className: 'plot' });
     const message = el('p', { className: 'note' });
-    let mode = spec.mode, listening = false;
-    const curves = spec.curves || (spec.curve ? [spec.curve] : []);
-    const slots = new Map(); // compare: curve index -> color slot, kept while the curve is selected
+    let mode = '', listening = false;
 
-    if (curves.length) {
-      const bar = el('div', { className: 'modes' });
-      bar.setAttribute('role', 'group');
-      bar.setAttribute('aria-label', 'Level scale');
-      const unit = curves[0].unit;
-      const hasRel = curves.some(c => c.ch.some(ch => ch.rel));
-      if (mode === 'rel' && !hasRel) mode = 'db';
-      for (const [id, text] of [['rel', 'dB relative to 1 kHz'], ['db', 'dB, gain removed'], ['raw', 'Recorded' + (unit ? ' (' + unit + ')' : '')]]) {
-        const b = el('button', { type: 'button', textContent: text });
-        b.setAttribute('aria-pressed', String(id === mode));
-        if (id === 'rel' && !hasRel) { b.disabled = true; b.title = 'Needs a reading between 800 and 1250 Hz'; }
-        b.onclick = () => {
-          mode = id;
-          for (const o of bar.children) o.setAttribute('aria-pressed', String(o === b));
-          draw();
-        };
-        bar.append(b);
-      }
-      box.append(bar);
+    const bar = el('div', { className: 'modes' });
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Level scale');
+    const unit = curves[0].unit;
+    const has = id => curves.some(c => c.ch.some(ch => ch[id]));
+    const TEXT = { agc: 'dB relative to AGC level', rel: 'dB relative to 1 kHz', raw: 'Recorded' + (unit ? ' (' + unit + ')' : '') };
+    mode = spec.modes.find(has);
+    for (const id of spec.modes) {
+      const b = el('button', { type: 'button', textContent: TEXT[id] });
+      b.setAttribute('aria-pressed', String(id === mode));
+      if (!has(id)) { b.disabled = true; b.title = id === 'agc' ? 'Needs an AGC measurement' : 'Needs a reading between 800 and 1250 Hz'; }
+      b.onclick = () => {
+        mode = id;
+        for (const o of bar.children) o.setAttribute('aria-pressed', String(o === b));
+        draw();
+      };
+      bar.append(b);
     }
-    if (spec.kind === 'compare') {
-      const picks = el('div', { className: 'picks' });
-      const boxes = curves.map((c, i) => {
-        const input = el('input', { type: 'checkbox', checked: i >= curves.length - 4 });
-        if (input.checked) slots.set(i, slots.size);
-        input.onchange = () => {
-          if (input.checked) {
-            let s = 0;
-            while ([...slots.values()].includes(s)) s++;
-            slots.set(i, s);
-          } else slots.delete(i);
-          limit();
-          draw();
-        };
-        picks.append(el('label', {}, input, ' ' + c.name));
-        return input;
-      });
-      const limit = () => boxes.forEach(b => { b.disabled = !b.checked && slots.size >= 8; });
-      limit();
-      box.append(picks, el('p', { className: 'note', textContent: `${spec.text.channels[0]}: solid lines or filled points. ${spec.text.channels[1]}: dashed lines or open points. Up to eight can be shown at once.` }));
-    }
-    box.append(message, plot);
+    box.append(bar, message, plot);
 
     function draw() {
-      const t = theme();
-      let traces, lay;
-      message.textContent = '';
-      if (spec.kind === 'trend') {
-        traces = spec.series.map(s => ({
-          type: 'scatter', mode: 'lines+markers', name: plain(s.name), x: s.x, y: s.y, text: s.text.map(plain),
-          line: { color: t.series[s.color], width: 2 }, marker: { color: t.series[s.color], size: 8 },
-          hovertemplate: '%{x|%Y-%m-%d %H:%M:%S}<br>%{text}<extra>' + plain(s.name) + '</extra>'
+      const t = theme(), visible = curves.filter(c => shown(c.item)), alone = visible.length === 1;
+      const traces = visible.flatMap(c => {
+        const look = style(t, c.item);
+        return [1, 2].map(ch => {
+          const name = spec.text.channels[ch - 1];
+          const r = trace(c, ch, mode, look.colors[ch - 1], curves.length > 1 ? c.name + ' ' + name : name, spec.text.decimals, look.dash, alone || c.f.length <= 30);
+          return r && Object.assign(r, { meta: c.item });
+        });
+      }).filter(Boolean);
+      for (const key of box.closest('section.type').querySelectorAll('.key')) {
+        const look = style(t, +key.dataset.key);
+        key.replaceChildren(...look.colors.map(c => {
+          const line = el('i');
+          line.style.borderTopColor = c;
+          line.style.borderTopStyle = { solid: 'solid', dot: 'dotted' }[look.dash] || 'dashed';
+          return line;
         }));
-        lay = layout(t, { height: 260, legend: spec.series.length > 1, x: { type: 'date', nticks: 5 }, y: { title: { text: plain(spec.unit) } } });
-      } else {
-        if (spec.kind === 'curve') {
-          traces = [1, 2].map(ch => trace(spec.curve, ch, mode, t.series[ch - 1], spec.text.channels[ch - 1], spec.text.decimals));
-        } else {
-          traces = [...slots].sort((a, b) => a[0] - b[0]).flatMap(([i, s]) =>
-            [1, 2].map(ch => trace(curves[i], ch, mode, t.series[s], curves[i].name + ' ' + spec.text.channels[ch - 1], spec.text.decimals, ch === 2 ? 'dash' : 'solid')));
-          const missing = mode === 'rel' ? [...slots.keys()].filter(i => !curves[i].ch.some(c => c.rel)).map(i => curves[i].name) : [];
-          if (missing.length) message.textContent = 'Not shown, because there is no reading near 1 kHz: ' + missing.join(', ');
-        }
-        traces = traces.filter(Boolean);
-        lay = layout(t, { height: 420, legend: true, x: freqAxis(t), y: { title: { text: plain(modeText(spec.text.level, mode, curves[0].unit)) } } });
-        if (spec.kind === 'compare') Object.assign(lay, { height: 500 });
       }
+      const missing = visible.filter(c => !c.ch.some(x => x[mode])).map(c => c.name), crowded = visible.length > LEGEND_LIMIT;
+      message.textContent = [
+        missing.length ? (mode === 'agc' ? 'Not in the diagram, because there is no AGC reference: ' : 'Not in the diagram, because there is no reading near 1 kHz: ') + missing.join(', ') + '.' : '',
+        crowded ? 'Point at a line to see which measurement it is, or select fewer.' : ''
+      ].filter(Boolean).join(' ');
+      const columns = Math.max(1, Math.floor((plot.clientWidth - 76) / (curves.length > 1 ? 225 : 80)));
+      const lay = layout(t, {
+        height: 420 + (crowded ? 0 : Math.max(0, Math.ceil(traces.length / columns) - 1) * 19), legend: !crowded,
+        x: freqAxis(t), y: { title: { text: plain(modeText(spec.text.level, mode, unit)) } }
+      });
       return Plotly.react(plot, traces, lay, config).then(() => {
-        if (listening || spec.kind === 'trend') return;
+        if (listening) return;
         listening = true;
         plot.on('plotly_relayout', ev => { // fixed ticks are too sparse once zoomed in
           const a = ev['xaxis.range[0]'], b = ev['xaxis.range[1]'];
           if (a !== undefined) Plotly.relayout(plot, { 'xaxis.tickmode': b - a < 0.8 ? 'auto' : 'array' });
           else if (ev['xaxis.autorange']) Plotly.relayout(plot, { 'xaxis.tickmode': 'array' });
         });
+        // A click in the legend selects the measurement, like the boxes above the diagram.
+        if (curves.length > 1) {
+          plot.on('plotly_legendclick', ev => { toggle(ev.data[ev.curveNumber].meta); return false; });
+          plot.on('plotly_legenddoubleclick', () => false);
+        }
       });
     }
     return draw;
   }
 
   const drawn = new Set(), pending = new Map();
-  for (const box of document.querySelectorAll('.chart')) pending.set(box, setup(box));
+  for (const section of document.querySelectorAll('section.type')) {
+    const picks = section.querySelector('.picks'), boxes = picks ? [...picks.querySelectorAll('input')] : [];
+    const shown = i => !boxes.some(b => b.checked) || boxes[i].checked;
+    const draws = [];
+    const apply = () => {
+      for (const card of section.querySelectorAll('[data-item]')) card.hidden = !shown(+card.dataset.item);
+      picks.querySelector('button').disabled = !boxes.some(b => b.checked);
+      draws.forEach(d => { if (drawn.has(d)) d(); }); // the others are drawn when they scroll into view
+    };
+    const toggle = i => { boxes[i].checked = !boxes[i].checked; apply(); };
+    for (const box of section.querySelectorAll('.chart')) {
+      const d = setup(box, shown, toggle);
+      draws.push(d);
+      pending.set(box, d);
+    }
+    if (!picks) continue;
+    picks.hidden = false;
+    picks.addEventListener('change', apply);
+    picks.querySelector('button').onclick = () => { boxes.forEach(b => { b.checked = false; }); apply(); };
+  }
   const drawNow = box => {
     const d = pending.get(box);
     if (!d) return;

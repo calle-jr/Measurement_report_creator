@@ -6,7 +6,9 @@
   let data = null, report = null, reading = 0;
   const CONFIG_FILE = 'report-config.json';
   let config = SDR.emptyConfig(), configFrom = '', configNotes = [];
-  let unsaved = false; // settings edited here and not yet saved to a file
+  let unsaved = false; // names or decimals edited here and not yet saved to a file
+  let typed = false; // the same for the report details
+  const form = SDR.detailsForm($('detailFields'));
 
   function decode(buffer) {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); }
@@ -41,7 +43,10 @@
       if (run !== reading) return; // a newer selection has replaced this one
     }
     if (settings.length) await useConfigFile(settings[0], false);
-    else if (configFrom && !unsaved) { config = SDR.emptyConfig(); configFrom = ''; configNotes = []; } // belonged to the previous folder
+    else if (configFrom && !unsaved) {
+      config = SDR.emptyConfig(); configFrom = ''; configNotes = [];
+      if (!typed) form.fill({});
+    } // belonged to the previous folder
     if (run !== reading) return;
     if (settings.length > 1) configNotes.push(`${settings.length} settings files were found; only ${pathOf(settings[0])} was considered.`);
 
@@ -51,12 +56,13 @@
     $('result').hidden = true;
     $('preview').srcdoc = '';
 
-    const n = data.measurements.length;
+    const n = data.measurements.length, refs = data.references.length;
     $('status').textContent = n
-      ? `Found ${count(n, 'measurement')} in ${count(parsed.length, 'file')}.` + (skipped.length ? ` ${count(skipped.length, 'other text file')} skipped.` : '')
+      ? `Found ${count(n, 'measurement')} in ${count(parsed.length, 'file')}.` + (skipped.length ? ` ${count(skipped.length, 'other text file')} skipped.` : '') + (refs ? ` AGC reference levels found.` : '')
+      : refs ? 'Only AGC reference levels were found, and no measurements to use them with.'
       : txt.length ? 'No measurements were found in the text files you chose.' : 'No .txt files were found in your selection.';
     $('options').hidden = !n;
-    if (n) { typeRows(); allDates(); }
+    if (n) { typeRows(); dateLists(); allDates(); }
     showNotes();
   }
   const count = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
@@ -70,6 +76,10 @@
     const r = await readConfig(file);
     configNotes = r.problems.map(p => file.name + ': ' + p);
     if (r.config) { config = r.config; unsaved = false; configFrom = file.name; }
+    if (r.config && Object.keys(r.config.details).length) {
+      if (typed && !asked) configNotes.push(`The report details in ${file.name} were not used, because you have typed details that are not saved.`);
+      else { form.fill(r.config.details); typed = false; }
+    }
     return configNotes;
   }
   async function readConfig(file) {
@@ -83,7 +93,7 @@
       unused.length ? ['The settings name values that are not in these files: ' + unused.join(', ')] : [],
       data ? data.notes.concat(data.warnings.map(w => w.file + (w.line ? ', line ' + w.line : '') + ': ' + w.text)) : []);
     $('configStatus').textContent = unsaved ? 'Using your own names and decimals (not saved to a file).'
-      : configFrom ? 'Names and decimals from ' + configFrom + '.' : '';
+      : configFrom ? 'Settings from ' + configFrom + '.' : '';
     $('issues').hidden = !issues.length;
     $('issues').querySelector('summary').textContent = count(issues.length, 'note') + ' from reading the files';
     $('issues').querySelector('ul').replaceChildren(...issues.slice(0, 500).map(t => Object.assign(document.createElement('li'), { textContent: t })));
@@ -110,6 +120,10 @@
       return tr;
     }));
   }
+  function dateLists() {
+    const dates = [...new Set(data.measurements.map(m => m.date))];
+    for (const id of ['fromDate', 'toDate']) $(id).replaceChildren(...dates.map(d => new Option(d, d)));
+  }
   function allDates() {
     $('fromDate').value = data.measurements[0].date;
     $('toDate').value = data.measurements[data.measurements.length - 1].date;
@@ -129,11 +143,11 @@
     const reversed = s.range.from && s.range.to && s.range.from > s.range.to;
     $('create').disabled = !n || bad;
     $('match').textContent = bad ? 'One of the dates or times is incomplete.'
-      : reversed ? 'The “from” date is after the “to” date.'
+      : reversed ? 'The “from” time is after the “to” time.'
       : !s.types.length ? 'Choose at least one measurement type.'
       : n ? n + (n === 1 ? ' measurement' : ' measurements') + ' will be included.' : 'No measurements in this period.';
     $('fileName').textContent = n && !bad ? 'File name: ' + fileName(s, $('title').value.trim(), timestamp()).replace(/created_.*/, 'created_<date>_<time>.html') : '';
-    if (report) $('stale').textContent = 'You changed the selection. Create the report again to update it.';
+    if (report) $('stale').textContent = 'You made changes. Create the report again to update it.';
   }
 
   function timestamp() {
@@ -145,10 +159,10 @@
   function create(e) {
     e.preventDefault();
     const s = selection();
-    if (!s.measurements.length) return;
+    if (!s.measurements.length || !form.valid()) return;
     const created = timestamp(), title = $('title').value.trim();
     const html = SDR.buildReport(Object.assign(s, {
-      config, title, notes: data.notes, warnings: data.warnings,
+      config, title, details: form.read(), references: data.references, notes: data.notes, warnings: data.warnings,
       created,
       assets: { css: $('asset-css').textContent, runtime: $('asset-runtime').textContent, plotly: $('asset-plotly').textContent }
     }));
@@ -205,23 +219,38 @@
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => { e.preventDefault(); inside = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
 
+  // Keeps the period the right way round: the other end follows the one that was changed.
+  $('fromDate').addEventListener('input', () => { if ($('fromDate').value > $('toDate').value) $('toDate').value = $('fromDate').value; });
+  $('toDate').addEventListener('input', () => { if ($('toDate').value < $('fromDate').value) $('fromDate').value = $('toDate').value; });
   $('options').addEventListener('input', update);
   $('options').addEventListener('submit', create);
   $('allDates').onclick = allDates;
   $('save').onclick = () => download(report.html, report.name, 'text/html');
+  // Names, decimals and details share one file.
+  const current = () => Object.assign({}, config, { details: form.read() });
+  function saveConfig(c) {
+    download(JSON.stringify(c, null, 2) + '\n', CONFIG_FILE, 'application/json');
+    config = c; unsaved = typed = false; configFrom = CONFIG_FILE; configNotes = [];
+    form.fill(c.details);
+    changed();
+  }
   const settings = SDR.settingsDialog({
     read: readConfig,
-    save: c => {
-      download(JSON.stringify(c, null, 2) + '\n', CONFIG_FILE, 'application/json');
-      config = c; unsaved = false; configFrom = CONFIG_FILE; configNotes = [];
-      changed();
-    },
+    save: saveConfig,
     done: c => {
-      if (JSON.stringify(c) === JSON.stringify(config)) return;
+      const before = JSON.stringify(SDR.parseConfig(JSON.stringify(current())).config);
+      if (JSON.stringify(c) === before) return;
       config = c; unsaved = true; configFrom = ''; configNotes = [];
+      form.fill(c.details);
       changed();
     }
   });
-  $('cog').onclick = () => settings.open(config, data ? data.measurements : []);
+  $('cog').onclick = () => settings.open(current(), data ? data.measurements : []);
+  $('detailFields').addEventListener('input', () => { typed = true; });
+  $('saveDetails').onclick = () => {
+    if (!form.valid()) return;
+    saveConfig(current());
+    $('detailsNote').textContent = 'Saved. Move report-config.json from your downloads to your results folder.';
+  };
   $('licences').onclick = () => { $('licenceText').hidden = !$('licenceText').hidden; };
 })();

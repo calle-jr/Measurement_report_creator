@@ -8,7 +8,7 @@
 
   // Sorted by time, with exact duplicates kept once.
   SDR.combine = function (parsedFiles) {
-    const seen = new Map(), duplicates = new Map(), measurements = [], warnings = [];
+    const seen = new Map(), duplicates = new Map(), measurements = [], references = [], warnings = [];
     for (const p of parsedFiles) {
       warnings.push(...p.warnings);
       for (const m of p.measurements) {
@@ -19,7 +19,9 @@
           duplicates.set(pair, (duplicates.get(pair) || 0) + 1);
         } else {
           seen.set(key, m);
-          measurements.push(m);
+          if (m.type === 'agc') references.push(m);
+          else if (SDR.TYPES.some(t => t.id === m.type)) measurements.push(m);
+          else warnings.push({ file: m.file, line: m.line, text: 'Measurement type not recognised, so it was left out.' });
         }
       }
     }
@@ -29,7 +31,7 @@
       return n + (n === 1 ? ' measurement' : ' measurements') + ' in ' + file +
         (file === first ? ' repeated within the file' : ' also found in ' + first) + '; shown once.';
     });
-    return { measurements, warnings, notes };
+    return { measurements, references, warnings, notes };
   };
 
   // Both ends are included. A "to" without time covers the whole day; "to" with minutes covers that minute.
@@ -50,7 +52,7 @@
   // Manual readings taken close together with the same input and filters belong to one session.
   SDR.sessions = function (manual) {
     const out = [];
-    const setup = m => ['Input', 'Filter Ch1', 'Filter Ch2'].map(n => (field(m, n) || { raw: '' }).raw).join('|');
+    const setup = m => ['Input', 'Filter', 'Filter Ch1', 'Filter Ch2'].map(n => (field(m, n) || { raw: '' }).raw).join('|');
     let prev = null;
     for (const m of manual) {
       if (!prev || seconds(m.stamp) - seconds(prev.stamp) > SDR.SESSION_GAP_SECONDS || setup(m) !== setup(prev)) out.push([]);
@@ -61,6 +63,18 @@
   };
 
   // ft, t1 and t2 are the same readings as the box wrote them.
+  // The AGC measurement closest in time gives the level that counts as 0 dB. The box may write it after the sweep.
+  // Returns { stamp, unit, v: [Ch1, Ch2], text: [Ch1, Ch2] } or null.
+  SDR.reference = function (references, m) {
+    let best = null, distance = Infinity;
+    for (const r of references || []) {
+      const f = [1, 2].map(c => field(r, 'LevelCh' + c) || field(r, 'Level Ch' + c));
+      if (!f.every(x => x && x.num > 0) || f.some(x => x.unit !== SDR.levelUnit(m))) continue;
+      const d = Math.abs(seconds(r.stamp) - seconds(m.stamp));
+      if (d < distance) { distance = d; best = { stamp: r.stamp, unit: f[0].unit, v: f.map(x => x.num), text: f.map(x => x.value) }; }
+    }
+    return best;
+  };
   // Points: { f (Hz), v1, v2 (recorded level), g1, g2 (gain in dB), unit (of level) }, in frequency order.
   const hz = (f, unit) => f === null ? null : /^khz$/i.test(unit || '') ? f * 1000 : f;
   const unitOf = (m, ...names) => { for (const n of names) { const f = field(m, n); if (f && f.unit) return f.unit; } return ''; };
@@ -100,11 +114,12 @@
     return a === null || b === null ? null : (a - (g1 || 0)) - (b - (g2 || 0));
   };
 
-  // mode: "rel" (dB, gain removed, 0 dB nearest 1 kHz), "db" (dB re 1 unit, gain removed), "raw" (as recorded).
+  // mode: "agc" (dB, 0 dB at the AGC level of the channel; levels as recorded, null without a reference), "rel" (dB, gain removed, 0 dB nearest 1 kHz), "db" (dB re 1 unit, gain removed), "raw" (as recorded).
   // Returns null when "rel" has no reading close enough to 1 kHz to serve as reference.
-  SDR.curve = function (points, channel, mode) {
+  SDR.curve = function (points, channel, mode, reference) {
     const v = p => p['v' + channel];
     if (mode === 'raw') return points.map(v);
+    if (mode === 'agc') return reference ? points.map(p => v(p) > 0 ? 20 * Math.log10(v(p) / reference.v[channel - 1]) : null) : null;
     const db = points.map(p => { const d = SDR.toDb(v(p), p.unit); return d === null ? null : d - (p['g' + channel] || 0); });
     if (mode === 'db') return db;
     let ref = -1;

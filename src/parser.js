@@ -3,14 +3,15 @@
   'use strict';
   const SDR = root.SDR = root.SDR || {};
 
+  // In report order.
   SDR.TYPES = [
-    { id: 'sweep', label: 'Frequency sweep' },
-    { id: 'man', label: 'Manual measurement' },
-    { id: 'azi', label: 'Azimuth' },
     { id: 'zen', label: 'Zenith' },
-    { id: 'rpm', label: 'Speed' },
-    { id: 'wf', label: 'Wow and flutter' },
-    { id: 'other', label: 'Other measurements' }
+    { id: 'azi', label: 'Azimuth' },
+    { id: 'rpm', label: 'Speed "RPM"' },
+    { id: 'wf', label: 'Wow & Flutter AES6-2008' },
+    { id: 'man', label: 'Manual measurements' },
+    { id: 'sweep', label: 'Frequency sweep' },
+    { id: 'spot', label: 'Spot frequencies' }
   ];
   SDR.typeLabel = id => (SDR.TYPES.find(t => t.id === id) || { label: id }).label;
 
@@ -36,7 +37,7 @@
         const [unit, ...note] = text.slice(i + 1).trim().split(/\s+/);
         return {
           num, value: text.slice(0, i).trim(),
-          unit: unit === 'mS' ? 'ms' : unit, // the box writes milliseconds as mS
+          unit: { mS: 'ms', '\u00b5S': '\u00b5s', '\u03bcS': '\u00b5s', Sec: 's' }[unit] || unit, // the box writes seconds as S
           note: note.join(' ')
         };
       }
@@ -59,14 +60,15 @@
 
   function detectType(rec, fileName) {
     const has = re => rec.fields.some(f => re.test(f.name));
-    if (rec.sweep) return 'sweep';
+    const byName = (/^(sweep|spot|man|azi|zen|rpm|wf|agc)/i.exec(fileName.split('/').pop()) || ['', 'other'])[1].toLowerCase();
+    if (rec.sweep) return has(/^Step table$/i) || byName === 'spot' ? 'spot' : 'sweep';
+    if (has(/^(preGain|pgaPreGain|LevelCh1)$/i)) return 'agc'; // reference levels, not a section of the report
     if (has(/^W&F/i)) return 'wf';
     if (has(/^Speed ?\d+$/i)) return 'rpm';
     if (has(/^Delay\b/i)) return 'zen';
     if (has(/^(CT|Phase)\b/i)) return 'azi';
     if (has(/^Frequency$/i) && has(/^Level Ch[12]$/i) && !rec.fields.some(f => f.track)) return 'man';
-    const m = /^(sweep|man|azi|zen|rpm|wf)/i.exec(fileName.split('/').pop());
-    return m ? m[1].toLowerCase() : 'other';
+    return byName;
   }
 
   // Returns { file, isMeasurement, measurements, warnings: [{ file, line, text }] }.
@@ -124,6 +126,9 @@
       const cell = name => cols.indexOf(name) < 0 ? '' : cells[cols.indexOf(name)];
       const freq = cells.length === cols.length ? toNumber(cell('freq')) : null;
       const ch1 = toNumber(cell('ch1') || ''), ch2 = toNumber(cell('ch2') || '');
+      if (freq === 0 && (ch1 !== null || ch2 !== null)) {
+        return warn(n, 'Reading at 0 Hz was left out, because it has no place on a frequency axis: ' + line.slice(0, 80));
+      }
       if (!(freq > 0) || (ch1 === null && ch2 === null)) {
         return warn(n, 'Sweep row could not be read and was left out: ' + line.slice(0, 80));
       }

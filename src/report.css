@@ -22,11 +22,23 @@ nav a:hover { border-color: var(--accent); }
 figure { margin: 0; } figcaption { font-weight: 600; font-size: 14px; }
 .plot { min-height: 260px; }
 .modes, .picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.picks { gap: 4px 16px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.picks { align-items: center; gap: 4px 16px; margin: 0 0 14px; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 14px; font-variant-numeric: tabular-nums; max-height: 180px; overflow: auto; }
+.picks legend { padding: 0 4px; color: var(--muted); font-size: 13px; } [hidden] { display: none !important; }
 button { font: inherit; font-size: 13px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+dl { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 8px 0 12px; } dl div { min-width: 0; }
+dt { color: var(--muted); font-size: 13px; } dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.info { margin-top: 24px; }
+.gauge { max-width: 520px; margin: 12px 0 4px; } .gauge svg { display: block; width: 100%; } .gauge figcaption { font-weight: 400; } .gauge .note { margin: 0; }
+.gauge .mark { fill: var(--ink); stroke: var(--card); stroke-width: 1; paint-order: stroke; } .gauge .ticks { fill: var(--muted); font-size: 12px; text-anchor: middle; }
+.ch1 { color: #008a17; } .ch2 { color: #dc2f30; }
+.dial { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 4px 0; } .dial svg { width: 170px; }
+.dial path { stroke: currentColor; stroke-width: 3; } .dial circle { fill: currentColor; } .dial .ring, .dial .ring path { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+.dial .ticks { fill: var(--muted); font-size: 11px; text-anchor: middle; }
+.dial ul { list-style: none; margin: 0; padding: 0; } .dial li { margin: 6px 0; padding-left: 12px; border-left: 4px solid; font-size: 14px; } .dial li, .dial li b { color: var(--ink); } .dial li.ch1 { border-color: #008a17; } .dial li.ch2 { border-color: #dc2f30; } .dial li span { display: block; color: var(--muted); font-size: 13px; }
+@media (prefers-color-scheme: dark) { .ch1 { color: #35c04d; } .ch2 { color: #ee5a5b; } }
 .scroll { overflow: auto; max-height: 480px; margin: 8px 0; }
 table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; min-width: 50%; }
 th, td { padding: 5px 14px 5px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
@@ -34,10 +46,14 @@ tbody th { font-weight: 400; }
 thead th { position: sticky; top: 0; background: var(--card); color: var(--muted); font-weight: 600; }
 .n { text-align: right; padding-left: 14px; }
 details { margin-top: 10px; } summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+.list { padding: 0; overflow: hidden; } .row { margin: -1px 0 0; border-top: 1px solid var(--line); }
+.row > summary { padding: 9px 18px; color: var(--ink); font-variant-numeric: tabular-nums; } .row > summary:hover, .row[open] > summary { background: var(--page); } .row > summary:focus-visible { outline-offset: -2px; }
+.row > summary > b { margin-right: 10px; } .row > div { padding: 10px 18px 16px; }
+.key { display: inline-flex; gap: 4px; margin: 0 10px 0 4px; vertical-align: middle; } .key i { width: 18px; border-top: 3px solid; }
 pre { margin: 0 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; overflow: auto; max-height: 300px; }
 footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 @media print {
   :root { color-scheme: light; --page: #fff; --card: #fff; --ink: #191919; --muted: #666; --line: #ddd; }
-  main { max-width: none; padding: 0; } nav, .modes, .picks, details:not([open]) { display: none; }
-  .card { break-inside: avoid; } .scroll, pre { max-height: none; overflow: visible; }
+  main { max-width: none; padding: 0; } nav, .modes, .picks, details:not(.row):not([open]) { display: none; }
+  .card { break-inside: avoid; } svg rect { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .scroll, pre { max-height: none; overflow: visible; }
 }
