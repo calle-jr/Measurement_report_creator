@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const MAX_BYTES = 50 * 1024 * 1024;
   let data = null, report = null, reading = 0;
+  let omit = new Set(); // ids of readings left out in the preview
   const CONFIG_FILE = 'report-config.json';
   let config = SDR.emptyConfig(), configFrom = '', configNotes = [];
   let unsaved = false; // names or decimals edited here and not yet saved to a file
@@ -51,6 +52,7 @@
     if (settings.length > 1) configNotes.push(`${settings.length} settings files were found; only ${pathOf(settings[0])} was considered.`);
 
     data = SDR.combine(parsed);
+    omit = new Set();
     data.warnings = problems.concat(data.warnings);
     report = null;
     $('result').hidden = true;
@@ -161,15 +163,16 @@
     const s = selection();
     if (!s.measurements.length || !form.valid()) return;
     const created = timestamp(), title = $('title').value.trim();
-    const html = SDR.buildReport(Object.assign(s, {
+    const opts = Object.assign(s, {
       config, title, details: form.read(), references: data.references, notes: data.notes, warnings: data.warnings,
-      created,
+      created, omit,
       assets: { css: $('asset-css').textContent, runtime: $('asset-runtime').textContent, plotly: $('asset-plotly').textContent }
-    }));
-    report = { html, name: fileName(s, title, created) };
+    });
+    report = { opts, name: fileName(s, title, created) };
     $('savedAs').textContent = report.name;
     $('stale').textContent = '';
-    $('preview').srcdoc = html;
+    $('preview').srcdoc = SDR.buildReport(Object.assign({}, opts, { edit: true }));
+    leftOut();
     $('result').hidden = false;
     $('result').scrollIntoView({ behavior: 'smooth' });
   }
@@ -219,13 +222,26 @@
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => { e.preventDefault(); inside = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
 
+  function leftOut() {
+    const ids = new Set(report.opts.measurements.map(m => String(m.id)));
+    const n = [...omit].filter(id => ids.has(id.split(':')[0])).length;
+    $('leftOut').textContent = n ? count(n, 'reading') + ' left out.' : '';
+  }
+  // A reading was ticked or unticked in the preview: send back the diagrams without the readings left out.
+  window.addEventListener('message', e => {
+    const m = e.data, frame = $('preview').contentWindow;
+    if (!report || e.source !== frame || !m || m.sdr !== 'reading') return;
+    if (m.keep) omit.delete(m.id); else omit.add(m.id);
+    frame.postMessage({ sdr: 'charts', charts: SDR.buildReport(Object.assign({}, report.opts, { edit: true, chartsOnly: true })) }, '*');
+    leftOut();
+  });
   // Keeps the period the right way round: the other end follows the one that was changed.
   $('fromDate').addEventListener('input', () => { if ($('fromDate').value > $('toDate').value) $('toDate').value = $('fromDate').value; });
   $('toDate').addEventListener('input', () => { if ($('toDate').value < $('fromDate').value) $('fromDate').value = $('toDate').value; });
   $('options').addEventListener('input', update);
   $('options').addEventListener('submit', create);
   $('allDates').onclick = allDates;
-  $('save').onclick = () => download(report.html, report.name, 'text/html');
+  $('save').onclick = () => download(SDR.buildReport(report.opts), report.name, 'text/html');
   // Names, decimals and details share one file.
   const current = () => Object.assign({}, config, { details: form.read() });
   function saveConfig(c) {

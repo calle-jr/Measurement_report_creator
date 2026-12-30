@@ -21,7 +21,9 @@ The browser does not remember the folder. Choose it again each time you open the
 
 Sections come in this order: Zenith, Azimuth, Speed "RPM", Wow & Flutter AES6-2008, Manual measurements, Frequency sweep, Spot frequencies. Ch1 is always green and Ch2 always red.
 
-When a type has several measurements, all of them are shown. Select one or more above the section to show only those. Manual measurements, sweeps and spot frequencies share one diagram per type, where each measurement has its own pair of colors: cool for Ch1, warm for Ch2. Dashed and dotted lines are used only from the sixth measurement on. Below the diagram each measurement is one line, which opens to show the values.
+When a type has several measurements, all of them are shown. Select one or more above the section to show only those. Manual measurements, sweeps and spot frequencies share one diagram per type, where Ch1 is always green and Ch2 always red. Line styles tell the measurements apart: the first is solid, then dashed, dotted and combinations of the two. Below the diagram each measurement is one line, which opens to show the values.
+
+To leave out a bad reading, untick it in the preview before you save. Click a point in the diagram to highlight its row in the table. The saved report does not contain the reading at all: not in the diagram, the table or the raw data, and nothing says that it was left out. Your measurement files are not changed.
 
 Limits in the diagrams (a value exactly on a limit gets the better color):
 

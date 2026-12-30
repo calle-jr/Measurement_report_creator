@@ -111,6 +111,7 @@ dialog input:invalid { border-color: #dc3c3d; }
 <h2>Report</h2>
 <button type="button" id="save" class="primary">Save report</button>
 <span id="savedAs" class="small"></span>
+<span id="leftOut" class="small" role="status"></span>
 <span id="stale" class="muted" role="status"></span>
 </div>
 <iframe id="preview" title="Report preview"></iframe>
@@ -141,7 +142,7 @@ dialog input:invalid { border-color: #dc3c3d; }
 <input type="file" id="configFile" accept=".json,application/json" hidden>
 </dialog>
 
-<footer><p class="muted small">Version 1.2.0. <button type="button" id="licences" class="link">Licences</button></p><pre id="licenceText" hidden>Plotly.js 4.4.0 (basic bundle)
+<footer><p class="muted small">Version 1.3.0. <button type="button" id="licences" class="link">Licences</button></p><pre id="licenceText" hidden>Plotly.js 4.4.0 (basic bundle)
 
 MIT License
 
@@ -217,7 +218,9 @@ details { margin-top: 10px; } summary { cursor: pointer; color: var(--accent); f
 .list { padding: 0; overflow: hidden; } .row { margin: -1px 0 0; border-top: 1px solid var(--line); }
 .row > summary { padding: 9px 18px; color: var(--ink); font-variant-numeric: tabular-nums; } .row > summary:hover, .row[open] > summary { background: var(--page); } .row > summary:focus-visible { outline-offset: -2px; }
 .row > summary > b { margin-right: 10px; } .row > div { padding: 10px 18px 16px; }
-.key { display: inline-flex; gap: 4px; margin: 0 10px 0 4px; vertical-align: middle; } .key i { width: 18px; border-top: 3px solid; }
+.key { display: inline-flex; align-items: center; gap: 6px; margin: 0 10px 0 4px; vertical-align: middle; } .key span { display: flex; line-height: 1; }
+.picked > * { background: color-mix(in srgb, var(--accent) 20%, var(--card)); } .picked > :first-child { box-shadow: inset 4px 0 var(--accent); } td:has([data-reading]) { padding-left: 12px; } [data-reading] { width: 17px; height: 17px; vertical-align: middle; cursor: pointer; }
+.out > :not(:first-child) { opacity: .45; text-decoration: line-through; }
 pre { margin: 0 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; overflow: auto; max-height: 300px; }
 footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 @media print {
@@ -229,12 +232,12 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 <script type="text/plain" id="asset-runtime">// Runs inside the finished report and draws the plots.
 (function () {
   'use strict';
-  const charts = JSON.parse(document.getElementById('charts').textContent);
+  let charts = JSON.parse(document.getElementById('charts').textContent);
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
   let printing = false;
-  // One color pair per measurement: Ch1 is always cool and Ch2 always warm, starting with green and red.
-  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#d4d4d4', minor: '#ececec', ch: [['#008a17', '#1565d8', '#0097a7', '#7a3fd0', '#1f3a6e'], ['#dc2f30', '#e07000', '#d6249f', '#8a4b20', '#a68a00']] };
-  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#424242', minor: '#2a2a2a', ch: [['#35c04d', '#4c9bff', '#30c8c8', '#a98bff', '#b8c7e0'], ['#ee5a5b', '#ff9f45', '#f06bc4', '#c98f62', '#dcc63a']] };
+  // Ch1 is always green and Ch2 always red. Line styles tell measurements apart.
+  const LIGHT = { surface: '#ffffff', ink: '#191919', muted: '#666666', grid: '#d4d4d4', minor: '#ececec', ch: ['#008a17', '#dc2f30'] };
+  const DARK = { surface: '#191919', ink: '#efefef', muted: '#9c9c9c', grid: '#424242', minor: '#2a2a2a', ch: ['#35c04d', '#ee5a5b'] };
   const theme = () => dark.matches && !printing ? DARK : LIGHT;
   const config = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ['select2d', 'lasso2d', 'autoScale2d'] };
   // Plotly reads simple HTML in names, and track names come from the files.
@@ -265,13 +268,13 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
     : mode === 'rel' ? ' (dB, 0 dB at 1 kHz)'
     : ', recorded' + (unit ? ' (' + unit + ')' : ''));
 
-  function trace(curve, ch, mode, color, name, decimals, dash, markers) {
+  function trace(curve, ch, mode, color, name, decimals, style, markers) {
     const c = curve.ch[ch - 1], y = c[mode];
     if (!y || y.every(v => v === null)) return null;
     return {
       type: 'scatter', mode: !curve.line ? 'markers' : markers ? 'lines+markers' : 'lines', name: plain(name), x: curve.f, y, connectgaps: false,
-      line: { color, width: 2, dash }, marker: { color, size: curve.line && curve.f.length > 30 ? 4 : 6 },
-      customdata: curve.f.map((_, i) => [plain(curve.ft[i]), plain(c.text[i] + (curve.unit ? ' ' + curve.unit : ''))]),
+      line: { color, width: 2, dash: style.dash }, marker: { color, size: !curve.line ? 8 : curve.f.length > 30 ? 4 : 5, symbol: curve.line ? 'circle' : style.symbol },
+      customdata: curve.f.map((_, i) => [plain(curve.ft[i]), plain(c.text[i] + (curve.unit ? ' ' + curve.unit : '')), curve.ids ? curve.ids[i] : '']),
       hovertemplate: '%{customdata[0]}<br>' + (mode === 'raw' ? '' : '%{y:.' + decimals + 'f} dB<br>') + 'Recorded %{customdata[1]}' + '<extra>' + plain(name) + '</extra>'
     };
   }
@@ -282,14 +285,16 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
     return e;
   }
 
-  // The first five measurements are solid lines in different colors. After that the colors repeat with the next line style.
-  const DASHES = ['solid', 'dash', 'dot', 'dashdot'];
-  const style = (t, item) => ({ colors: t.ch.map(c => c[item % c.length]), dash: DASHES[Math.floor(item / 5) % DASHES.length] });
+  // Each has a line style; the first one shown is solid. Readings shown without a line have a marker shape instead.
+  const DASHES = ['solid', '10px,5px', '2px,4px', '10px,4px,2px,4px', '10px,4px,2px,4px,2px,4px', '10px,4px,10px,4px,2px,4px', '22px,5px', '22px,4px,2px,4px,2px,4px,2px,4px'];
+  const SYMBOLS = ['circle', 'square', 'diamond', 'triangle-up', 'x', 'star', 'cross', 'pentagon'], SHAPES = '●■◆▲✕★✚⬟';
+  const look = rank => ({ dash: DASHES[rank % 8], symbol: SYMBOLS[rank % 8], shape: SHAPES[rank % 8] });
   const LEGEND_LIMIT = 20;
 
   // "shown" tells which items are visible; "toggle" selects or deselects one.
   function setup(box, shown, toggle) {
-    const spec = charts[+box.dataset.chart], curves = spec.curves;
+    const spec = charts[+box.dataset.chart], several = box.closest('section.type').querySelectorAll('[data-item]').length > 1;
+    let curves = spec.curves;
     const plot = el('div', { className: 'plot' });
     const message = el('p', { className: 'note' });
     let mode = '', listening = false;
@@ -304,10 +309,9 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
     for (const id of spec.modes) {
       const b = el('button', { type: 'button', textContent: TEXT[id] });
       b.setAttribute('aria-pressed', String(id === mode));
-      if (!has(id)) { b.disabled = true; b.title = id === 'agc' ? 'Needs an AGC measurement' : 'Needs a reading between 800 and 1250 Hz'; }
+      b.dataset.mode = id;
       b.onclick = () => {
         mode = id;
-        for (const o of bar.children) o.setAttribute('aria-pressed', String(o === b));
         draw();
       };
       bar.append(b);
@@ -316,29 +320,38 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
 
     function draw() {
       const t = theme(), visible = curves.filter(c => shown(c.item)), alone = visible.length === 1;
-      const traces = visible.flatMap(c => {
-        const look = style(t, c.item);
+      if (!has(mode)) mode = spec.modes.find(has) || 'raw';
+      for (const b of bar.children) {
+        const id = b.dataset.mode;
+        b.disabled = !has(id);
+        b.title = has(id) ? '' : id === 'agc' ? 'Needs an AGC measurement' : id === 'rel' ? 'Needs a reading between 800 and 1250 Hz' : '';
+        b.setAttribute('aria-pressed', String(id === mode));
+      }
+      const traces = visible.flatMap((c, rank) => {
         return [1, 2].map(ch => {
           const name = spec.text.channels[ch - 1];
-          const r = trace(c, ch, mode, look.colors[ch - 1], curves.length > 1 ? c.name + ' ' + name : name, spec.text.decimals, look.dash, alone || c.f.length <= 30);
+          const r = trace(c, ch, mode, t.ch[ch - 1], several ? c.name + ' ' + name : name, spec.text.decimals, look(rank), alone || c.f.length <= 30);
           return r && Object.assign(r, { meta: c.item });
         });
       }).filter(Boolean);
       for (const key of box.closest('section.type').querySelectorAll('.key')) {
-        const look = style(t, +key.dataset.key);
-        key.replaceChildren(...look.colors.map(c => {
-          const line = el('i');
-          line.style.borderTopColor = c;
-          line.style.borderTopStyle = { solid: 'solid', dot: 'dotted' }[look.dash] || 'dashed';
-          return line;
+        const rank = visible.findIndex(c => c.item === +key.dataset.key), c = visible[rank];
+        key.replaceChildren(...(c ? t.ch : []).map(color => {
+          const mark = el('span');
+          mark.style.color = color;
+          // The drawing is fixed text; only the numbers from the list above go into it.
+          if (c.line) mark.innerHTML = `<svg width="44" height="4" aria-hidden="true"><path d="M0 2H44" stroke="currentColor" stroke-width="2.5" stroke-dasharray="${rank % 8 ? look(rank).dash : 'none'}"/></svg>`;
+          else mark.textContent = look(rank).shape;
+          return mark;
         }));
       }
-      const missing = visible.filter(c => !c.ch.some(x => x[mode])).map(c => c.name), crowded = visible.length > LEGEND_LIMIT;
+      const missing = visible.filter(c => !c.ch.some(x => x[mode])).map(c => c.name), crowded = visible.length > LEGEND_LIMIT, lines = visible.filter(c => c.line).length;
       message.textContent = [
         missing.length ? (mode === 'agc' ? 'Not in the diagram, because there is no AGC reference: ' : 'Not in the diagram, because there is no reading near 1 kHz: ') + missing.join(', ') + '.' : '',
+        lines > DASHES.length ? 'The line styles repeat after eight measurements.' : '',
         crowded ? 'Point at a line to see which measurement it is, or select fewer.' : ''
       ].filter(Boolean).join(' ');
-      const columns = Math.max(1, Math.floor((plot.clientWidth - 76) / (curves.length > 1 ? 225 : 80)));
+      const columns = Math.max(1, Math.floor((plot.clientWidth - 76) / (several ? 225 : 80)));
       const lay = layout(t, {
         height: 420 + (crowded ? 0 : Math.max(0, Math.ceil(traces.length / columns) - 1) * 19), legend: !crowded,
         x: freqAxis(t), y: { title: { text: plain(modeText(spec.text.level, mode, unit)) } }
@@ -352,29 +365,41 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
           else if (ev['xaxis.autorange']) Plotly.relayout(plot, { 'xaxis.tickmode': 'array' });
         });
         // A click in the legend selects the measurement, like the boxes above the diagram.
-        if (curves.length > 1) {
+        plot.on('plotly_click', ev => { // when readings can be left out: go to the one that was clicked
+          const id = ev.points[0].customdata[2];
+          const tick = id && document.querySelector(`[data-reading="${id}"]`);
+          if (!tick) return;
+          document.querySelectorAll('tr.picked').forEach(r => r.classList.remove('picked'));
+          tick.closest('tr').classList.add('picked');
+          tick.closest('.row').open = true;
+          tick.scrollIntoView({ block: 'center' });
+          tick.focus();
+        });
+        if (several) {
           plot.on('plotly_legendclick', ev => { toggle(ev.data[ev.curveNumber].meta); return false; });
           plot.on('plotly_legenddoubleclick', () => false);
         }
       });
     }
+    draw.update = () => { curves = charts[+box.dataset.chart].curves; };
     return draw;
   }
 
-  const drawn = new Set(), pending = new Map();
+  const drawn = new Set(), pending = new Map(), draws = [];
   for (const section of document.querySelectorAll('section.type')) {
     const picks = section.querySelector('.picks'), boxes = picks ? [...picks.querySelectorAll('input')] : [];
     const shown = i => !boxes.some(b => b.checked) || boxes[i].checked;
-    const draws = [];
+    const own = [];
     const apply = () => {
       for (const card of section.querySelectorAll('[data-item]')) card.hidden = !shown(+card.dataset.item);
       picks.querySelector('button').disabled = !boxes.some(b => b.checked);
-      draws.forEach(d => { if (drawn.has(d)) d(); }); // the others are drawn when they scroll into view
+      own.forEach(d => { if (drawn.has(d)) d(); }); // the others are drawn when they scroll into view
     };
     const toggle = i => { boxes[i].checked = !boxes[i].checked; apply(); };
     for (const box of section.querySelectorAll('.chart')) {
       const d = setup(box, shown, toggle);
       draws.push(d);
+      own.push(d);
       pending.set(box, d);
     }
     if (!picks) continue;
@@ -399,6 +424,22 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; }
   dark.addEventListener('change', redraw);
   window.addEventListener('beforeprint', () => { printing = true; [...pending.keys()].forEach(drawNow); redraw(); });
   window.addEventListener('afterprint', () => { printing = false; redraw(); });
+
+  // Only in the preview: leaving out readings. The page that made the report works out the new diagrams.
+  document.addEventListener('change', e => {
+    const id = e.target.dataset.reading;
+    if (!id) return;
+    e.target.closest('tr').classList.toggle('out', !e.target.checked);
+    const row = e.target.closest('.row'), n = row.querySelectorAll('tr.out').length;
+    row.querySelector('.left-out').textContent = n ? ` · ${n} left out` : '';
+    window.parent.postMessage({ sdr: 'reading', id, keep: e.target.checked }, '*');
+  });
+  window.addEventListener('message', e => {
+    if (e.source !== window.parent || window.parent === window || !e.data || e.data.sdr !== 'charts') return;
+    charts = e.data.charts;
+    draws.forEach(d => d.update());
+    redraw();
+  });
 
   // Works in the preview frame too, where plain # links are unreliable.
   document.querySelector('nav').addEventListener('click', e => {
@@ -566,7 +607,7 @@ return Plotly;
       if (isDate) { rec.dateText = line.slice(eq + 1).trim(); return; }
       if (/^time$/i.test(name) && rec.timeText === null) { rec.timeText = line.slice(eq + 1).trim(); return; }
       if (RULE.test(line)) { rec.sweep = rec.sweep || { columns: null, rows: [] }; return; }
-      if (rec.sweep && eq < 0) return sweepLine(rec.sweep, line, n);
+      if (rec.sweep && eq < 0) return sweepLine(rec, line, n);
       if (eq > 0) {
         rec.fields.push(Object.assign({ name, track, raw: line.slice(eq + 1).trim() }, parseValue(line.slice(eq + 1))));
         return;
@@ -576,7 +617,8 @@ return Plotly;
       warn(n, 'Line not understood: ' + line.slice(0, 80));
     });
 
-    function sweepLine(sweep, line, n) {
+    function sweepLine(rec, line, n) {
+      const sweep = rec.sweep;
       const cells = line.split(';').map(s => s.trim());
       if (!sweep.columns && /[a-z]/i.test(line)) {
         // The box writes the heading as "time;ch1;ch2:freq", with a colon before the last column.
@@ -596,7 +638,7 @@ return Plotly;
       if ((cols.includes('ch1') && ch1 === null) || (cols.includes('ch2') && ch2 === null)) {
         warn(n, 'Sweep row has a level that could not be read: ' + line.slice(0, 80));
       }
-      sweep.rows.push({ time: cell('time') || '', ch1, ch2, freq, text: { ch1: cell('ch1') || '', ch2: cell('ch2') || '', freq: cell('freq') } });
+      sweep.rows.push({ rawLine: rec.raw.length - 1, time: cell('time') || '', ch1, ch2, freq, text: { ch1: cell('ch1') || '', ch2: cell('ch2') || '', freq: cell('freq') } });
     }
 
     const measurements = [];
@@ -651,6 +693,7 @@ return Plotly;
       }
     }
     measurements.sort((a, b) => a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0);
+    measurements.forEach((m, i) => { m.id = i; }); // readings are left out by this number
     const notes = [...duplicates].map(([pair, n]) => {
       const [file, first] = JSON.parse(pair);
       return n + (n === 1 ? ' measurement' : ' measurements') + ' in ' + file +
@@ -700,7 +743,7 @@ return Plotly;
     }
     return best;
   };
-  // Points: { f (Hz), v1, v2 (recorded level), g1, g2 (gain in dB), unit (of level) }, in frequency order.
+  // Points: { id (of the reading), f (Hz), v1, v2 (recorded level), g1, g2 (gain in dB), unit (of level) }, in frequency order.
   const hz = (f, unit) => f === null ? null : /^khz$/i.test(unit || '') ? f * 1000 : f;
   const unitOf = (m, ...names) => { for (const n of names) { const f = field(m, n); if (f && f.unit) return f.unit; } return ''; };
   SDR.sweepFrequencyUnit = m => (field(m, 'Unit for frequency') || { value: '' }).value || 'Hz';
@@ -708,15 +751,16 @@ return Plotly;
   SDR.levelUnit = m => m.sweep ? (field(m, 'Unit for level') || { value: '' }).value : unitOf(m, 'Level Ch1', 'Level Ch2');
   SDR.manualPoints = session => session
     .map(m => ({
-      f: hz(num(m, 'Frequency'), unitOf(m, 'Frequency')), v1: num(m, 'Level Ch1'), v2: num(m, 'Level Ch2'),
+      id: String(m.id), f: hz(num(m, 'Frequency'), unitOf(m, 'Frequency')), v1: num(m, 'Level Ch1'), v2: num(m, 'Level Ch2'),
       g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m),
       ft: textOf(m, 'Frequency'), fu: unitOf(m, 'Frequency'), t1: textOf(m, 'Level Ch1'), t2: textOf(m, 'Level Ch2')
     }))
     .filter(p => p.f > 0 && (p.v1 !== null || p.v2 !== null))
     .sort((a, b) => a.f - b.f);
+  SDR.rowId = (m, i) => m.id + ':' + i;
   SDR.sweepPoints = m => m.sweep.rows
-    .map(r => ({
-      f: hz(r.freq, SDR.sweepFrequencyUnit(m)), v1: r.ch1, v2: r.ch2,
+    .map((r, i) => ({
+      id: SDR.rowId(m, i), f: hz(r.freq, SDR.sweepFrequencyUnit(m)), v1: r.ch1, v2: r.ch2,
       g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m),
       ft: r.text.freq, fu: SDR.sweepFrequencyUnit(m), t1: r.text.ch1, t2: r.text.ch2
     }))
@@ -986,8 +1030,11 @@ return Plotly;
   function table(head, rows, opts = {}) {
     const num = opts.num || [];
     const cls = i => num.includes(i) ? ' class="n"' : '';
-    return '<div class="scroll"><table><thead><tr>' + head.map((h, i) => `<th scope="col"${cls(i)}>${esc(h)}</th>`).join('') +
-      '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map((c, i) =>
+    // With "ids" each row gets a box to leave the reading out.
+    const box = r => { const id = opts.ids[r], out = opts.omit.has(id);
+      return `<tr${out ? ' class="out"' : ''}><td><input type="checkbox" autocomplete="off" data-reading="${esc(id)}" aria-label="Include reading ${r + 1}"${out ? '' : ' checked'}></td>`; };
+    return '<div class="scroll"><table><thead><tr>' + (opts.ids ? '<th scope="col">Include</th>' : '') + head.map((h, i) => `<th scope="col"${cls(i)}>${esc(h)}</th>`).join('') +
+      '</tr></thead><tbody>' + rows.map((r, n) => (opts.ids ? box(n) : '<tr>') + r.map((c, i) =>
         i === 0 ? `<th scope="row"${cls(i)}>${esc(c)}</th>` : `<td${cls(i)}>${esc(c)}</td>`).join('') + '</tr>').join('') +
       '</tbody></table></div>';
   }
@@ -1033,7 +1080,10 @@ return Plotly;
     return `${name || 'measurements'}_${from.slice(0, 10)}_to_${to.slice(0, 10)}_created_${created.replace(/:/g, '').replace(' ', '_')}.html`;
   };
 
+  // opts.omit: ids of readings to leave out. They are gone from the report, unless opts.edit is set: then the
+  // tables still list them with a box to put them back. opts.chartsOnly returns just the data for the diagrams.
   SDR.buildReport = function (opts) {
+    const omit = new Set(opts.omit || []), kept = id => !omit.has(id);
     const display = SDR.display(opts.config);
     const show = (m, f) => withUnit(f, f.num === null ? f.value : display.number(m.type, f.name, f.value));
     const difference = (m, v1, v2, g1, g2) => display.signed(m.type, 'Ch1 vs Ch2', SDR.channelDifference(v1, v2, g1, g2, SDR.levelUnit(m)));
@@ -1047,12 +1097,13 @@ return Plotly;
       const parts = [[display.name(m.type, 'Input'), by('Input')], ['Filter', by('Filter') || pair('Filter')], ['Gain', m.sweep ? pair('Gain') : '']];
       return parts.filter(p => p[1]).map(p => `${p[0]} <b>${esc(p[1])}</b>`).join(' · ');
     }
+    const rawLines = m => !m.sweep || opts.edit ? m.raw : m.raw.filter((_, n) => !m.sweep.rows.some((r, i) => r.rawLine === n && !kept(SDR.rowId(m, i))));
     function rawBlock(ms) {
       return details('Settings and raw data', ms.map(m => {
         const set = m.fields.filter(isSetting);
         return (ms.length > 1 ? `<h4>${esc(when(m))}</h4>` : '') +
           (set.length && ms.length === 1 ? table(['Setting', 'Value'], set.map(f => [display.name(m.type, f.name), show(m, f)])) : '') +
-          `<p class="note">As written in ${esc(m.file)}, line ${m.line}:</p><pre>${esc(m.raw.join('\n'))}</pre>`;
+          `<p class="note">From ${esc(m.file)}, line ${m.line}:</p><pre>${esc(rawLines(m).join('\n'))}</pre>`;
       }).join(''));
     }
 
@@ -1062,7 +1113,7 @@ return Plotly;
       return `<div class="chart" data-chart="${charts.length - 1}"></div>`;
     };
     const curveData = (type, name, points, line = true, reference = null) => ({
-      name, line, f: points.map(p => p.f), unit: (points.find(p => p.unit) || { unit: '' }).unit,
+      name, line, ids: opts.edit ? points.map(p => p.id) : undefined, f: points.map(p => p.f), unit: (points.find(p => p.unit) || { unit: '' }).unit,
       ft: points.map(p => (display.number(type, 'Frequency', p.ft) + ' ' + p.fu).trim()),
       ch: [1, 2].map(c => ({ text: points.map(p => display.number(type, 'Level Ch' + c, p['t' + c])), raw: SDR.curve(points, c, 'raw'), agc: SDR.curve(points, c, 'agc', reference), rel: SDR.curve(points, c, 'rel') }))
     });
@@ -1074,44 +1125,49 @@ return Plotly;
     const plotText = type => ({ level: display.name(type, 'Plot level'), decimals: display.decimals(type, 'Plot level'), channels: [1, 2].map(c => channelName(type, c)) });
     const MODES = ['agc', 'rel', 'raw']; // the first one that has data is shown
     // One diagram for all measurements of a type. Curves carry the number of the item they belong to.
-    const diagram = (type, curves) => new Set(curves.flatMap(c => c.f)).size < 2 ? ''
+    // "points" are all the points it can show, so that the diagram stays while readings are being left out.
+    const diagram = (type, curves, points) => new Set(points.map(p => p.f)).size < 2 ? ''
       : '<section class="card">' + chart({ modes: MODES, curves, text: plotText(type) }) + '</section>';
     // Everything is shown until something is selected; then only the selected items are.
     const picker = names => names.length < 2 ? '' : '<fieldset class="picks" hidden><legend>Select to show only</legend>' +
       names.map((n, i) => `<label><input type="checkbox" autocomplete="off" value="${i}"> ${esc(n)}</label>`).join('') + '<button type="button" disabled>Show all</button></fieldset>';
     const item = (i, title, body) => `<section class="card" data-item="${i}"><h3>${esc(title)}</h3>${body}</section>`;
     // Below a diagram: one line per measurement, which opens to show the values. The key shows the colors used in the diagram.
-    const row = (i, title, summary, body, key) => `<details class="row" data-item="${i}"><summary>${key ? `<span class="key" data-key="${i}"></span>` : ''}<b>${esc(title)}</b> <span class="meta">${summary}</span></summary><div>${body}</div></details>`;
+    const leftOut = body => { const n = (body.match(/<tr class="out">/g) || []).length; return n ? ` · ${n} left out` : ''; };
+    const row = (i, title, summary, body, key) => `<details class="row" data-item="${i}"><summary>${key ? `<span class="key" data-key="${i}"></span>` : ''}<b>${esc(title)}</b> <span class="meta">${summary}${opts.edit ? `<span class="left-out">${leftOut(body)}</span>` : ''}</span></summary><div>${body}</div></details>`;
     const list = rows => `<section class="card list">${rows.join('')}</section>`;
 
     function sweepSection(ms, type) {
-      const curves = [];
+      const curves = [], points = [];
       const cards = ms.map((m, i) => {
-        const pts = SDR.sweepPoints(m), ref = SDR.reference(opts.references, m);
+        const all = SDR.sweepPoints(m), pts = all.filter(p => kept(p.id)), ref = SDR.reference(opts.references, m);
         let body = '<p class="note">This sweep has no readable points.</p>', summary = settingsLine(m);
-        if (pts.length) {
-          const c = curveData(type, when(m), pts, true, ref);
-          curves.push(Object.assign(c, { item: i }));
+        points.push(...(opts.edit ? all : pts));
+        if (pts.length) curves.push(Object.assign(curveData(type, when(m), pts, true, ref), { item: i }));
+        if (opts.edit ? all.length : pts.length) {
+          const rows = m.sweep.rows.map((r, n) => [r, SDR.rowId(m, n)]).filter(r => opts.edit || kept(r[1])), ends = pts.length ? pts : all;
           const u = SDR.levelUnit(m), g = n => (SDR.field(m, n) || { num: null }).num, inU = u ? ` (${u})` : '';
           const level = ch => display.name(type, 'Level Ch' + ch);
           const head = ['Time', `${display.name(type, 'Frequency')} (${SDR.sweepFrequencyUnit(m)})`, level(1) + inU, level(2) + inU,
             ...agcHeads(type, ref), differenceHead(type)];
-          summary += ` · ${plural(pts.length, 'point')}, ${hzText(pts[0].f)} to ${hzText(pts[pts.length - 1].f)}`;
-          body = referenceNote(ref) + table(head, m.sweep.rows.map(r => [r.time, display.number(type, 'Frequency', r.text.freq), display.number(type, 'Level Ch1', r.text.ch1), display.number(type, 'Level Ch2', r.text.ch2),
-              ...agcCells(type, ref, [r.ch1, r.ch2]), difference(m, r.ch1, r.ch2, g('Gain Ch1'), g('Gain Ch2'))]), { num: head.map((_, i) => i).slice(1) });
+          summary += ` · ${plural(ends.length, 'point')}, ${hzText(ends[0].f)} to ${hzText(ends[ends.length - 1].f)}`;
+          body = referenceNote(ref) + table(head, rows.map(([r]) => [r.time, display.number(type, 'Frequency', r.text.freq), display.number(type, 'Level Ch1', r.text.ch1), display.number(type, 'Level Ch2', r.text.ch2),
+              ...agcCells(type, ref, [r.ch1, r.ch2]), difference(m, r.ch1, r.ch2, g('Gain Ch1'), g('Gain Ch2'))]), { num: head.map((_, i) => i).slice(1), ids: opts.edit && rows.map(r => r[1]), omit });
         }
-        return row(i, when(m), summary, body + rawBlock([m]), pts.length);
+        return row(i, when(m), summary, body + rawBlock([m]), all.length);
       });
-      return picker(ms.map(when)) + diagram(type, curves) + list(cards);
+      return picker(ms.map(when)) + diagram(type, curves, points) + list(cards);
     }
 
     function manualSection(ms) {
-      const curves = [];
-      const sessions = SDR.sessions(ms);
-      const cards = sessions.map((s, i) => {
-        const first = s[0], last = s[s.length - 1], pts = SDR.manualPoints(s), ref = SDR.reference(opts.references, first);
+      const curves = [], points = [], included = s => s.filter(m => kept(String(m.id)));
+      // Sessions are formed before readings are left out, so that a gap does not split them.
+      const sessions = SDR.sessions(ms).map(s => ({ s: opts.edit ? s : included(s), ref: SDR.reference(opts.references, s[0]) })).filter(x => x.s.length);
+      const cards = sessions.map(({ s, ref }, i) => {
+        const first = s[0], last = s[s.length - 1], use = included(s), all = SDR.manualPoints(s), pts = SDR.manualPoints(use);
+        points.push(...all);
         const title = when(first) + (s.length > 1 ? ' to ' + (last.date === first.date ? last.time : when(last)) : '');
-        const line = SDR.isCurve(pts) && SDR.isStepped(s);
+        const line = SDR.isCurve(pts) && SDR.isStepped(use);
         if (pts.length) curves.push(Object.assign(curveData('man', when(first), pts, line, ref), { item: i }));
         const names = uniq(s.flatMap(m => m.fields.filter(f => !isSetting(f)).map(f => f.name)));
         names.sort((a, b) => (/^Frequency$/i.test(b) - /^Frequency$/i.test(a)) || (/^Level/i.test(b) - /^Level/i.test(a)));
@@ -1119,12 +1175,12 @@ return Plotly;
         const val = (m, n) => { const f = SDR.field(m, n); return f ? f.num : null; };
         const data = table(['Time', ...names.map(n => display.name('man', n)), ...agcHeads('man', ref), differenceHead('man')], s.map(m => [m.time,
           ...names.map(n => { const f = SDR.field(m, n); return f ? show(m, f) : ''; }),
-          ...agcCells('man', ref, [val(m, 'Level Ch1'), val(m, 'Level Ch2')]), difference(m, val(m, 'Level Ch1'), val(m, 'Level Ch2'), val(m, 'Gain Ch1'), val(m, 'Gain Ch2'))]), { num });
-        return row(i, title, `${settingsLine(first)} · ${plural(s.length, 'reading')}`, referenceNote(ref) + data + rawBlock(s), pts.length);
+          ...agcCells('man', ref, [val(m, 'Level Ch1'), val(m, 'Level Ch2')]), difference(m, val(m, 'Level Ch1'), val(m, 'Level Ch2'), val(m, 'Gain Ch1'), val(m, 'Gain Ch2'))]), { num, ids: opts.edit && s.map(m => String(m.id)), omit });
+        return row(i, title, `${settingsLine(first)} · ${plural(s.length, 'reading')}`, referenceNote(ref) + data + rawBlock(s), all.length);
       });
       return `<p class="note">Readings no more than ${SDR.SESSION_GAP_SECONDS / 60} minutes apart, with the same input and filters, are shown as one session. ` +
         'Sessions are shown as points without a line if they have fewer than three frequencies or were not taken in steady frequency order.</p>' +
-        picker(sessions.map(s => when(s[0]))) + diagram('man', curves) + list(cards);
+        picker(sessions.map(x => when(x.s[0]))) + diagram('man', curves, points) + list(cards);
     }
 
     // Zenith, azimuth, speed, and wow and flutter: settings, one row per track, then the diagrams.
@@ -1195,18 +1251,21 @@ return Plotly;
 
     const lines = SDR.detailLines(opts.details), info = lines.filter(s => !s.type);
     const used = type => lines.filter(s => s.type === type).map(s => facts(s.items)).join(''); // test record and track
-    const by = id => opts.measurements.filter(m => m.type === id);
-    const types = SDR.TYPES.filter(t => opts.types.includes(t.id));
+    const whole = m => m.type === 'man' ? kept(String(m.id)) : !m.sweep || !m.sweep.rows.length || m.sweep.rows.some((_, i) => kept(SDR.rowId(m, i)));
+    const ms = opts.edit ? opts.measurements : opts.measurements.filter(whole);
+    const all = id => opts.measurements.filter(m => m.type === id), by = id => ms.filter(m => m.type === id);
+    const types = SDR.TYPES.filter(t => opts.types.includes(t.id) && (by(t.id).length || !all(t.id).length));
     const sections = types.map(t => {
       const ms = by(t.id);
       const body = !ms.length ? '<p class="note">No measurements in this period.</p>'
         : t.id === 'sweep' || t.id === 'spot' ? sweepSection(ms, t.id)
-        : t.id === 'man' ? manualSection(ms)
+        : t.id === 'man' ? manualSection(all('man'))
         : trackSection(ms);
       return `<section class="type" id="${t.id}"><h2>${esc(display.type(t.id))} <span class="count">${ms.length}</span></h2>${ms.length ? used(t.id) : ''}${body}</section>`;
     }).join('');
 
-    const ms = opts.measurements, r = opts.range;
+    if (opts.chartsOnly) return charts;
+    const r = opts.range;
     const nice = (s, end) => s.slice(0, 10) + (s.slice(11) === (end ? '23:59:59' : '00:00:00') ? '' : ' ' + s.slice(11));
     const period = nice(r.from || (ms.length ? ms[0].stamp.slice(0, 10) + 'T00:00:00' : '')) + ' to ' +
       nice(r.to || (ms.length ? ms[ms.length - 1].stamp.slice(0, 10) + 'T23:59:59' : ''), true);
@@ -1438,6 +1497,7 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
   const $ = id => document.getElementById(id);
   const MAX_BYTES = 50 * 1024 * 1024;
   let data = null, report = null, reading = 0;
+  let omit = new Set(); // ids of readings left out in the preview
   const CONFIG_FILE = 'report-config.json';
   let config = SDR.emptyConfig(), configFrom = '', configNotes = [];
   let unsaved = false; // names or decimals edited here and not yet saved to a file
@@ -1485,6 +1545,7 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
     if (settings.length > 1) configNotes.push(`${settings.length} settings files were found; only ${pathOf(settings[0])} was considered.`);
 
     data = SDR.combine(parsed);
+    omit = new Set();
     data.warnings = problems.concat(data.warnings);
     report = null;
     $('result').hidden = true;
@@ -1595,15 +1656,16 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
     const s = selection();
     if (!s.measurements.length || !form.valid()) return;
     const created = timestamp(), title = $('title').value.trim();
-    const html = SDR.buildReport(Object.assign(s, {
+    const opts = Object.assign(s, {
       config, title, details: form.read(), references: data.references, notes: data.notes, warnings: data.warnings,
-      created,
+      created, omit,
       assets: { css: $('asset-css').textContent, runtime: $('asset-runtime').textContent, plotly: $('asset-plotly').textContent }
-    }));
-    report = { html, name: fileName(s, title, created) };
+    });
+    report = { opts, name: fileName(s, title, created) };
     $('savedAs').textContent = report.name;
     $('stale').textContent = '';
-    $('preview').srcdoc = html;
+    $('preview').srcdoc = SDR.buildReport(Object.assign({}, opts, { edit: true }));
+    leftOut();
     $('result').hidden = false;
     $('result').scrollIntoView({ behavior: 'smooth' });
   }
@@ -1653,13 +1715,26 @@ ${issues ? `<section class="type" id="notes"><h2>Notes from reading the files</h
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => { e.preventDefault(); inside = 0; $('drop').classList.remove('over'); dropped(e.dataTransfer); });
 
+  function leftOut() {
+    const ids = new Set(report.opts.measurements.map(m => String(m.id)));
+    const n = [...omit].filter(id => ids.has(id.split(':')[0])).length;
+    $('leftOut').textContent = n ? count(n, 'reading') + ' left out.' : '';
+  }
+  // A reading was ticked or unticked in the preview: send back the diagrams without the readings left out.
+  window.addEventListener('message', e => {
+    const m = e.data, frame = $('preview').contentWindow;
+    if (!report || e.source !== frame || !m || m.sdr !== 'reading') return;
+    if (m.keep) omit.delete(m.id); else omit.add(m.id);
+    frame.postMessage({ sdr: 'charts', charts: SDR.buildReport(Object.assign({}, report.opts, { edit: true, chartsOnly: true })) }, '*');
+    leftOut();
+  });
   // Keeps the period the right way round: the other end follows the one that was changed.
   $('fromDate').addEventListener('input', () => { if ($('fromDate').value > $('toDate').value) $('toDate').value = $('fromDate').value; });
   $('toDate').addEventListener('input', () => { if ($('toDate').value < $('fromDate').value) $('fromDate').value = $('toDate').value; });
   $('options').addEventListener('input', update);
   $('options').addEventListener('submit', create);
   $('allDates').onclick = allDates;
-  $('save').onclick = () => download(report.html, report.name, 'text/html');
+  $('save').onclick = () => download(SDR.buildReport(report.opts), report.name, 'text/html');
   // Names, decimals and details share one file.
   const current = () => Object.assign({}, config, { details: form.read() });
   function saveConfig(c) {

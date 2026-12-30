@@ -105,7 +105,7 @@
       if (isDate) { rec.dateText = line.slice(eq + 1).trim(); return; }
       if (/^time$/i.test(name) && rec.timeText === null) { rec.timeText = line.slice(eq + 1).trim(); return; }
       if (RULE.test(line)) { rec.sweep = rec.sweep || { columns: null, rows: [] }; return; }
-      if (rec.sweep && eq < 0) return sweepLine(rec.sweep, line, n);
+      if (rec.sweep && eq < 0) return sweepLine(rec, line, n);
       if (eq > 0) {
         rec.fields.push(Object.assign({ name, track, raw: line.slice(eq + 1).trim() }, parseValue(line.slice(eq + 1))));
         return;
@@ -115,7 +115,8 @@
       warn(n, 'Line not understood: ' + line.slice(0, 80));
     });
 
-    function sweepLine(sweep, line, n) {
+    function sweepLine(rec, line, n) {
+      const sweep = rec.sweep;
       const cells = line.split(';').map(s => s.trim());
       if (!sweep.columns && /[a-z]/i.test(line)) {
         // The box writes the heading as "time;ch1;ch2:freq", with a colon before the last column.
@@ -135,7 +136,7 @@
       if ((cols.includes('ch1') && ch1 === null) || (cols.includes('ch2') && ch2 === null)) {
         warn(n, 'Sweep row has a level that could not be read: ' + line.slice(0, 80));
       }
-      sweep.rows.push({ time: cell('time') || '', ch1, ch2, freq, text: { ch1: cell('ch1') || '', ch2: cell('ch2') || '', freq: cell('freq') } });
+      sweep.rows.push({ rawLine: rec.raw.length - 1, time: cell('time') || '', ch1, ch2, freq, text: { ch1: cell('ch1') || '', ch2: cell('ch2') || '', freq: cell('freq') } });
     }
 
     const measurements = [];

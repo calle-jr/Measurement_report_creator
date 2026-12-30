@@ -26,6 +26,7 @@
       }
     }
     measurements.sort((a, b) => a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0);
+    measurements.forEach((m, i) => { m.id = i; }); // readings are left out by this number
     const notes = [...duplicates].map(([pair, n]) => {
       const [file, first] = JSON.parse(pair);
       return n + (n === 1 ? ' measurement' : ' measurements') + ' in ' + file +
@@ -75,7 +76,7 @@
     }
     return best;
   };
-  // Points: { f (Hz), v1, v2 (recorded level), g1, g2 (gain in dB), unit (of level) }, in frequency order.
+  // Points: { id (of the reading), f (Hz), v1, v2 (recorded level), g1, g2 (gain in dB), unit (of level) }, in frequency order.
   const hz = (f, unit) => f === null ? null : /^khz$/i.test(unit || '') ? f * 1000 : f;
   const unitOf = (m, ...names) => { for (const n of names) { const f = field(m, n); if (f && f.unit) return f.unit; } return ''; };
   SDR.sweepFrequencyUnit = m => (field(m, 'Unit for frequency') || { value: '' }).value || 'Hz';
@@ -83,15 +84,16 @@
   SDR.levelUnit = m => m.sweep ? (field(m, 'Unit for level') || { value: '' }).value : unitOf(m, 'Level Ch1', 'Level Ch2');
   SDR.manualPoints = session => session
     .map(m => ({
-      f: hz(num(m, 'Frequency'), unitOf(m, 'Frequency')), v1: num(m, 'Level Ch1'), v2: num(m, 'Level Ch2'),
+      id: String(m.id), f: hz(num(m, 'Frequency'), unitOf(m, 'Frequency')), v1: num(m, 'Level Ch1'), v2: num(m, 'Level Ch2'),
       g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m),
       ft: textOf(m, 'Frequency'), fu: unitOf(m, 'Frequency'), t1: textOf(m, 'Level Ch1'), t2: textOf(m, 'Level Ch2')
     }))
     .filter(p => p.f > 0 && (p.v1 !== null || p.v2 !== null))
     .sort((a, b) => a.f - b.f);
+  SDR.rowId = (m, i) => m.id + ':' + i;
   SDR.sweepPoints = m => m.sweep.rows
-    .map(r => ({
-      f: hz(r.freq, SDR.sweepFrequencyUnit(m)), v1: r.ch1, v2: r.ch2,
+    .map((r, i) => ({
+      id: SDR.rowId(m, i), f: hz(r.freq, SDR.sweepFrequencyUnit(m)), v1: r.ch1, v2: r.ch2,
       g1: num(m, 'Gain Ch1'), g2: num(m, 'Gain Ch2'), unit: SDR.levelUnit(m),
       ft: r.text.freq, fu: SDR.sweepFrequencyUnit(m), t1: r.text.ch1, t2: r.text.ch2
     }))

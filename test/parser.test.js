@@ -251,3 +251,20 @@ test('several measurements: one diagram, and a picker that starts with nothing s
   assert.equal(zen.match(/type="checkbox"/g).length, 2);
   assert.ok(zen.includes('Good: within ±5 µs') && zen.includes('OK: within ±10 µs'));
 });
+
+test('readings left out are gone from the saved report, but can be put back in the preview', () => {
+  const { measurements } = SDR.combine([one([1, 2, 3, 4].map(n => man('2026-01-01', '10:0' + n + ':30', n * 100, n + '.11', n + '.22')).join('\n'), 'manResults.txt'),
+    one(sweep('2026-01-02', '10:00:00', ['10:00:01;1.01;2;100', '10:00:02;7.77;8.88;500', '10:00:03;1.03;2;1000']), 'sweepResults.txt')]);
+  const base = { title: '', range: { from: '', to: '' }, types: ['man', 'sweep'], measurements, notes: [], warnings: [], created: '', assets: { css: '', plotly: '', runtime: '' } };
+  const omit = new Set([String(measurements[1].id), SDR.rowId(measurements[4], 1)]);
+  const saved = SDR.buildReport({ ...base, omit });
+  for (const gone of ['2.11', '2.22', '7.77', '8.88', 'data-reading', 'left out']) assert.ok(!saved.includes(gone), gone);
+  assert.ok(saved.includes('3 readings') && saved.includes('2 points')); // the gap does not split the session
+  const edit = SDR.buildReport({ ...base, omit, edit: true });
+  assert.equal(edit.match(/data-reading="/g).length, 7);
+  assert.equal(edit.match(/<tr class="out">/g).length, 2);
+  const charts = SDR.buildReport({ ...base, omit, edit: true, chartsOnly: true });
+  assert.deepEqual(charts.map(c => c.curves[0].f), [[100, 300, 400], [100, 1000]]);
+  const none = SDR.buildReport({ ...base, omit: new Set(measurements.slice(0, 4).map(m => String(m.id))) });
+  assert.ok(!none.includes('id="man"') && none.includes('id="sweep"'));
+});

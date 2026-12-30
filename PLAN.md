@@ -1,6 +1,6 @@
 # Measurement report app: next steps (saved for later)
 
-**Status:** version 1.2.0 has the new section order, diagrams with limits, AGC reference, spot frequencies, channel colors and the details form.
+**Status:** version 1.3.0 has the new section order, diagrams with limits, AGC reference, spot frequencies, channel colors, line styles per measurement, leaving out readings and the details form.
 
 ## Small decision
 Should the app use the newest settings file when a folder holds copies such as `report-config (1).json`? Today it reads only the exact name `report-config.json`.
